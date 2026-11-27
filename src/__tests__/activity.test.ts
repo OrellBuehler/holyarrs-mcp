@@ -167,13 +167,6 @@ describe("activity tools", () => {
       expect(body.dates[2]).toMatchObject({ album: "Third", have: 4, tracks: 11 });
     });
 
-    it("can return the full entries", async () => {
-      mockFetch.mockResolvedValueOnce(mockJson(DATES));
-      const body = payload(await tools.get("get_calendar")!({ detailed: true }));
-      expect(body.dates[0].poster).toBe("/api/v1/artwork/d");
-      expect(body.count).toBeUndefined();
-    });
-
     it("only accepts YYYY-MM-DD days and known parts", () => {
       const schema = shape("get_calendar");
       expect(schema.safeParse({ from: "2026-12-01", titles: "music" }).success).toBe(true);
@@ -188,7 +181,6 @@ describe("activity tools", () => {
       mockFetch.mockResolvedValueOnce(mockJson({ events: [], total: 0, limit: 20, offset: 40 }));
       await tools.get("get_history")!({
         title_id: 12,
-        season: 1,
         kind: "import_*,download_failed",
         from: "2026-11-01",
         to: "2026-11-30",
@@ -196,18 +188,16 @@ describe("activity tools", () => {
         offset: 40,
       });
       expect(callAt(mockFetch).url).toBe(
-        `${BASE}/events?title=12&season=1&kind=import_*%2Cdownload_failed&from=2026-11-01&to=2026-11-30&limit=20&offset=40`,
+        `${BASE}/events?title=12&kind=import_*%2Cdownload_failed&from=2026-11-01&to=2026-11-30&limit=20&offset=40`,
       );
     });
 
-    it("maps episode and album filters", async () => {
-      mockFetch
-        .mockResolvedValueOnce(mockJson({ events: [] }))
-        .mockResolvedValueOnce(mockJson({ events: [] }));
-      await tools.get("get_history")!({ episode_id: 300 });
-      expect(callAt(mockFetch).url).toBe(`${BASE}/events?episode=300`);
-      await tools.get("get_history")!({ album_id: 7 });
-      expect(callAt(mockFetch, 1).url).toBe(`${BASE}/events?album=7`);
+    it("narrows to one episode or album", async () => {
+      mockFetch.mockResolvedValue(mockJson({ events: [] }));
+      await tools.get("get_history")!({ episode_id: 31 });
+      expect(callAt(mockFetch, 0).url).toBe(`${BASE}/events?episode=31`);
+      await tools.get("get_history")!({ album_id: 8 });
+      expect(callAt(mockFetch, 1).url).toBe(`${BASE}/events?album=8`);
     });
 
     it("summarizes the PascalCase events into snake_case", async () => {
@@ -293,13 +283,7 @@ describe("activity tools", () => {
 
     it("lists the event kinds a person can filter by", () => {
       const kind = (schemas.get("get_history") as Record<string, z.ZodType>).kind;
-      for (const k of [
-        "import_done",
-        "download_failed",
-        "title_added",
-        "needs_decision",
-        "ask_*",
-      ]) {
+      for (const k of ["import_*", "download_failed", "title_added", "needs_decision", "ask_*"]) {
         expect(kind.description, k).toContain(k);
       }
     });
@@ -534,7 +518,7 @@ describe("activity tools", () => {
       for (const name of ["update_schedule", "run_schedule"]) {
         const schema = shape(name);
         expect(schema.safeParse({ kind: "feed_check", every_s: 600 }).success, name).toBe(true);
-        for (const bad of ["../jobs", "feed_check/run", "feed_check?x=1", "nope", ""]) {
+        for (const bad of ["../jobs", "feed_check/run", "feed_check?x=1", "FEED", ""]) {
           expect(schema.safeParse({ kind: bad, every_s: 600 }).success, `${name} ${bad}`).toBe(
             false,
           );
@@ -604,7 +588,7 @@ describe("activity tools", () => {
       expect(body.steps).toHaveLength(2);
     });
 
-    it("preview_rename_library handles an empty plan and can return the raw plan", async () => {
+    it("preview_rename_library handles an empty plan", async () => {
       mockFetch.mockResolvedValueOnce(mockJson({ plan_hash: HASH, steps: [] }));
       expect(payload(await tools.get("preview_rename_library")!({}))).toEqual({
         plan_hash: HASH,
@@ -614,11 +598,6 @@ describe("activity tools", () => {
         shown: 0,
         steps: [],
       });
-
-      mockFetch.mockResolvedValueOnce(mockJson({ plan_hash: HASH, steps: STEPS }));
-      const raw = payload(await tools.get("preview_rename_library")!({ detailed: true }));
-      expect(raw.steps[0].library_folder_id).toBe(1);
-      expect(raw.count).toBeUndefined();
     });
 
     it("rename_library posts the plan hash from the preview", async () => {

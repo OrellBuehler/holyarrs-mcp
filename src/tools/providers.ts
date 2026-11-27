@@ -18,18 +18,18 @@ import type { HolyArrsClient } from "../holyarrs/client.js";
 const HIDDEN = "[hidden]";
 const hashPattern = /^[0-9a-f]{64}$/;
 
-const PICK_RULES_BODY = `Rules document, a JSON object (get_pick_rules shows a full example). Keys:
-- steps: [{quality, allowed}], the quality ladder from worst to best, each step once, at least one allowed. Video steps: cam, telesync, sd_tv, sd_dvd, 720p_tv, 720p_web, 720p_bluray, 1080p_tv, 1080p_web, 1080p_bluray, 1080p_remux, 2160p_web, 2160p_bluray, 2160p_remux. Music steps: lossy_low, lossy_mid, lossy_high, lossless, lossless_hires.
-- good_enough_at: one allowed step; the point where HolyArrs stops looking for a better copy.
-- traits: [{trait, points}], points (-2147483647 to 2147483647) added when a release has the trait. Video traits: hevc, ddp_audio, web_dl, upscaled, dubbed_only, hardcoded_subs, 3d, cam, telesync, remux, av1, dv, hdr10, hdr10plus, atmos, h264, dts_audio, truehd_audio, dv_no_fallback, sdr_4k. Music traits: cd_source, web_source, vinyl_source, log_cue, hires, mp3, aac, opus, vorbis, flac, alac, single_image, lossy_transcode, deluxe. Own traits are written "own:<id>" (the key from list_own_traits).
-- must_have: trait keys a release has to have. never: trait keys that turn a release down (also sample, executable, password_protected, disc_image).
-- min_points: fewest total points a release may have. upgrade_min_points: points a release must gain over the current file to replace it. good_enough_points: optional; a file also needs at least these points to count as good enough.
-- size_limits: {"<step>" or "*": {min, max, preferred?, per_minute}} in bytes; with per_minute true the sizes are per minute of runtime.
-- protocol: {prefer: torrent|usenet|either, wait_minutes_torrent, wait_minutes_usenet (0 to 10080), skip_wait_at_good_enough}.
-- language: {wanted: [language codes such as en, de, fr], original_ok, wait_days (0 to 90), french_versions? (VFF, VFQ, VFI, VF2)}.
-- order: quality_then_points or points_then_quality.
-- proper_policy: {mode: take_any|same_group_only|prefer_only|ignore, max_age_days}.
-- Optional: blocked_groups [release groups], tags [only Sources sharing one of these tags are searched], devices [apple_tv, fire_tv, roku, chromecast, web_browser], replace_under_min (bool), equal_steps [[step, ...]].`;
+const PICK_RULES_BODY = `Body keys (get_pick_rules shows an example):
+steps [{quality, allowed}]: every step of the kind once, worst to best, at least one allowed (a preset's body lists them).
+good_enough_at: an allowed step where the search for better stops.
+traits [{trait, points}]: points added for a trait. Video: hevc, ddp_audio, web_dl, upscaled, dubbed_only, hardcoded_subs, 3d, cam, telesync, remux, av1, dv, hdr10, hdr10plus, atmos, h264, dts_audio, truehd_audio, dv_no_fallback, sdr_4k. Music: cd_source, web_source, vinyl_source, log_cue, hires, mp3, aac, opus, vorbis, flac, alac, single_image, lossy_transcode, deluxe. Own traits: own:<id> (list_own_traits).
+must_have, never: trait keys (never also sample, executable, password_protected, disc_image).
+min_points, upgrade_min_points (gain needed to replace the file), good_enough_points?
+size_limits {"<step>" or "*": {min, max, preferred?, per_minute}}: bytes.
+protocol {prefer: torrent|usenet|either, wait_minutes_torrent, wait_minutes_usenet, skip_wait_at_good_enough}.
+language {wanted: [codes], original_ok, wait_days, french_versions?}.
+order: quality_then_points|points_then_quality.
+proper_policy {mode: take_any|same_group_only|prefer_only|ignore, max_age_days}.
+Optional: blocked_groups, tags, devices, replace_under_min, equal_steps.`;
 
 const summarizeSource = (s: Record<string, unknown>) =>
   pick(s, [
@@ -96,24 +96,7 @@ const actions = [
     label: "Source",
     annotations: WRITE,
     description:
-      "Test one Source now: asks it for its capabilities (or reads its RSS feed) and answers ok, milliseconds, a plain-words explanation and its health. A working answer ends a back-off pause; a failed test leaves the Source as it was but shows the failure in its health.",
-  },
-  {
-    name: "pause_source",
-    route: "sources",
-    action: "pause",
-    label: "Source",
-    annotations: UPDATE,
-    description:
-      "Pause a Source (it shows as disabled, 'paused by you'): HolyArrs stops using it until resume_source. Returns the Source.",
-  },
-  {
-    name: "resume_source",
-    route: "sources",
-    action: "resume",
-    label: "Source",
-    annotations: UPDATE,
-    description: "Resume a Source that was paused by you. Returns the Source.",
+      "Test a Source now: returns ok, milliseconds, an explanation and its health. Success ends a back-off pause; a failure only shows in its health.",
   },
   {
     name: "retry_source",
@@ -122,7 +105,7 @@ const actions = [
     label: "Source",
     annotations: WRITE,
     description:
-      "Try a Source that HolyArrs paused itself (after failures) right now instead of waiting for its back-off. It ends the pause, runs the same check as test_source and, on a failure, puts the back-off pause back.",
+      "Try a Source that HolyArrs paused itself after failures right now instead of waiting: ends the pause and runs test_source; a failure restores the back-off.",
   },
   {
     name: "check_bridge",
@@ -131,7 +114,7 @@ const actions = [
     label: "Bridge",
     annotations: WRITE,
     description:
-      "Check one connected Jackett or Prowlarr now. For Jackett it reads the sites and keeps its Sources in step: a new site becomes a Source, a site that is gone loses its Source, and changed addresses or categories follow. For Prowlarr it asks Prowlarr to run its 'Sync App Indexers' now, which pushes its sites to HolyArrs. Returns the result (Jackett) and the bridge.",
+      "Check a Jackett or Prowlarr bridge now. Jackett: syncs its sites into Sources (a new site adds a Source, a gone site removes its Source). Prowlarr: runs its 'Sync App Indexers'. Returns the bridge.",
   },
   {
     name: "test_downloader",
@@ -140,25 +123,7 @@ const actions = [
     label: "Downloader",
     annotations: WRITE,
     description:
-      "Test one saved Downloader: asks it for its version and answers ok, milliseconds, a plain-words explanation and its health. A working answer ends a rest, and a Downloader without a path pair learns its save root.",
-  },
-  {
-    name: "pause_downloader",
-    route: "downloaders",
-    action: "pause",
-    label: "Downloader",
-    annotations: UPDATE,
-    description:
-      "Pause a Downloader: HolyArrs sends nothing new to it, and downloads already there are still followed. This does not pause the downloads inside the client. Returns the Downloader.",
-  },
-  {
-    name: "resume_downloader",
-    route: "downloaders",
-    action: "resume",
-    label: "Downloader",
-    annotations: UPDATE,
-    description:
-      "Resume a paused Downloader, clearing any rest or failure count. Returns the Downloader.",
+      "Test a saved Downloader (asks for its version): returns ok, milliseconds, an explanation and its health. Success ends a rest.",
   },
   {
     name: "test_media_server",
@@ -167,7 +132,7 @@ const actions = [
     label: "Media server",
     annotations: WRITE,
     description:
-      "Test one media server (Plex, Jellyfin, Emby and others): checks the address and token. Answers ok and what it found, or an error when the server refuses.",
+      "Test a media server's address and token. Returns ok and what it found, or the refusal.",
   },
   {
     name: "check_library_folder",
@@ -176,7 +141,7 @@ const actions = [
     label: "Library folder",
     annotations: WRITE,
     description:
-      "Check a Library folder now: path exists, is writable, free space and whether hardlinks work from the download folders. Returns the Library folder with its health and health_reason.",
+      "Check a Library folder now: path exists, writable, free space, hardlinks from the download folders. Returns the folder with health and health_reason.",
   },
   {
     name: "undo_tidy_library_folder",
@@ -185,7 +150,7 @@ const actions = [
     label: "Library folder",
     annotations: WRITE,
     description:
-      "Undo the last tidy of a Library folder: moves the files that tidy moved back and removes the folders it made. preview_tidy_library_folder shows how many files this would put back (undo_files). Returns {moved, failed}.",
+      "Undo the last tidy: moves the files back and removes the folders it made (preview_tidy_library_folder shows undo_files). Returns {moved, failed}.",
   },
   {
     name: "sync_outside_list",
@@ -194,7 +159,7 @@ const actions = [
     label: "Outside list",
     annotations: WRITE,
     description:
-      "Read an Outside list (TMDB, Trakt or MDBList list) now instead of waiting for its schedule; new entries are added to the Library as the list is set up. Returns {job_id} of the queued sync; follow it with get_job.",
+      "Read an Outside list now instead of on schedule; new entries are added to the Library. Returns {job_id}; follow it with get_job.",
   },
   {
     name: "test_alert",
@@ -203,19 +168,36 @@ const actions = [
     label: "Alert",
     annotations: WRITE,
     description:
-      "Send a real test message through one Alert (Discord, email, webhook, Telegram, ntfy, Gotify or Pushover). Returns {sent: true}, or an error when the service refused it.",
+      "Send a real test message through an Alert. Returns {sent: true}, or the service's error.",
+  },
+];
+
+const pausables = [
+  {
+    name: "set_source_paused",
+    route: "sources",
+    label: "Source",
+    description:
+      "Pause a Source (HolyArrs stops using it; shown 'paused by you') or resume one you paused. Returns the Source.",
+  },
+  {
+    name: "set_downloader_paused",
+    route: "downloaders",
+    label: "Downloader",
+    description:
+      "Pause a Downloader (nothing new is sent to it; downloads already there are still followed and the client's own downloads keep running) or resume it, clearing any rest or failure count. Returns the Downloader.",
   },
 ];
 
 export function registerProviderTools(server: McpServer, client: HolyArrsClient) {
   server.tool(
     "list_sources",
-    "List Sources (HolyArrs's name for indexers: Torznab, Newznab, RSS feeds and built-in sites). Shows id, name, format, site, protocol, priority, state (enabled, paused after failures, or disabled by you), health, kinds, use_for, tags and last-day call counts. Pass detailed for the full payload (categories, limits, proxy, languages, masked keys). Adding or changing Sources holds keys, so it is done in the HolyArrs UI.",
+    "List Sources (indexers): id, name, format, site, protocol, priority, state (enabled, paused after failures, disabled by you), health, kinds, tags, last-day call counts. Added in the HolyArrs UI.",
     {
       detailed: z
         .boolean()
         .optional()
-        .describe("Return the full Source objects instead of the summary"),
+        .describe("Full objects (categories, limits, proxy) instead of the summary"),
     },
     READ,
     async ({ detailed }) => {
@@ -231,16 +213,10 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_source_stats",
-    "Get one Source's health and call statistics: the Source with its last-day summary, calls and failures per day, and the most recent calls with their outcome.",
+    "Get one Source's health and call stats: last-day summary, calls and failures per day, recent calls with outcome.",
     {
       id: id.describe("Source id"),
-      days: z
-        .number()
-        .int()
-        .min(1)
-        .max(90)
-        .optional()
-        .describe("Days of history, 1 to 90 (default 14)"),
+      days: z.number().int().min(1).max(90).optional().describe("Days of history (default 14)"),
     },
     READ,
     async ({ id, days }) => {
@@ -254,17 +230,17 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "test_source_search",
-    "Run one test search on every enabled Source at once and report, per Source, whether it answered, how many results and how fast. Paused Sources are listed but not asked. Nothing is kept or paused; each call counts in the Source's stats. Use it to see which Sources work for a kind of title.",
+    "Run one test search on every enabled Source and report per Source whether it answered, how many results and how fast. Nothing is paused; each call counts in the Source's stats.",
     {
       query: z
         .string()
         .max(200)
         .optional()
-        .describe("What to search for (default 'The Matrix'; an artist name for music)"),
+        .describe("Search text (default 'The Matrix'; an artist for music)"),
       kind: z
         .enum(["movie", "show", "music"])
         .optional()
-        .describe("Kind of search (default movie); Sources that do not serve the kind are skipped"),
+        .describe("Kind of search (default movie)"),
     },
     WRITE,
     async ({ query, kind }) => {
@@ -278,7 +254,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_source_sites",
-    "List the built-in sites a Source can read directly (id, name, address, whether private, kinds served, pacing). The site id is what a Source's 'site' field holds.",
+    "List the built-in sites a Source can read directly: id (a Source's 'site' value), name, address, private, kinds, pacing.",
     {},
     READ,
     async () => {
@@ -292,7 +268,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_bridges",
-    "List connected Jackett and Prowlarr bridges: id, kind, address, last check, last error, how many sites they offer and how many Sources came from them. Also returns home_ip, this machine's home-network address. Connecting a bridge holds keys, so it is done in the HolyArrs UI; check_bridge refreshes one.",
+    "List Jackett and Prowlarr bridges: id, kind, address, last check and error, sites offered, Sources made from them, plus home_ip. Bridges are added in the HolyArrs UI.",
     {},
     READ,
     async () => {
@@ -306,12 +282,12 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_downloaders",
-    "List Downloaders (download clients: qBittorrent, Transmission, Deluge, rTorrent, aria2, SABnzbd, NZBGet). Shows id, name, kind, address, priority, categories, whether HolyArrs may change it (writable), active downloads and health. Pass detailed for the full payload (path map, seeding rules, masked secret). Adding or changing Downloaders holds keys, so it is done in the HolyArrs UI.",
+    "List Downloaders (download clients): id, name, kind, address, priority, categories, writable, active downloads and health. Downloaders are added in the HolyArrs UI.",
     {
       detailed: z
         .boolean()
         .optional()
-        .describe("Return the full Downloader objects instead of the summary"),
+        .describe("Full objects (path map, seeding rules) instead of the summary"),
     },
     READ,
     async ({ detailed }) => {
@@ -332,11 +308,11 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "set_downloader_speed_limit",
-    "Set a Downloader's total speed cap, in bytes per second (1 MiB/s is 1048576). 0 means no limit, and both directions are always set together, so send the current value for the one you do not want to change. The client must support it (not every kind does).",
+    "Set a Downloader's speed cap in bytes per second (1 MiB/s is 1048576), 0 for no limit. Both directions are set together, so resend the current value of the one you keep. Not every client kind supports it.",
     {
       id: id.describe("Downloader id"),
-      down: z.number().int().min(0).describe("Download limit in bytes per second, 0 for no limit"),
-      up: z.number().int().min(0).describe("Upload limit in bytes per second, 0 for no limit"),
+      down: z.number().int().min(0).describe("Download limit, bytes per second"),
+      up: z.number().int().min(0).describe("Upload limit, bytes per second"),
     },
     UPDATE,
     async ({ id, down, up }) => {
@@ -350,7 +326,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_media_servers",
-    "List media servers (Plex, Jellyfin, Emby and others HolyArrs tells about imports): id, name, kind, address, enabled, which events notify it (on_import, on_rename, on_delete), path mapping and the last result. The token is masked. Adding or changing media servers holds tokens, so it is done in the HolyArrs UI.",
+    "List media servers (Plex, Jellyfin, Emby...): id, name, kind, address, enabled, notify events, path mapping, last result. Media servers are added in the HolyArrs UI.",
     {},
     READ,
     async () => {
@@ -364,8 +340,8 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_watch_links",
-    "Get where a Library movie or show opens on the Plex, Jellyfin and Emby media servers: a list of {server, kind, url}. Empty when no server has the title. Needs a Library title id (see list_titles).",
-    { title_id: id.describe("Library title id") },
+    "Get where a Library title opens on the Plex, Jellyfin and Emby servers: [{server, kind, url}], empty if none has it.",
+    { title_id: id.describe("Library title id (list_titles)") },
     READ,
     async ({ title_id }) => {
       try {
@@ -380,7 +356,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_library_folders",
-    "List Library folders (root folders): id, path, kind (movie, show or music), label, default Pick rules id, free space, health and health_reason, plus settings such as copies_expected, new_title_tags, look_only and flat.",
+    "List Library folders (root folders): id, path, kind, label, default Pick rules id, free space, health and settings such as look_only.",
     {},
     READ,
     async () => {
@@ -394,15 +370,10 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "scan_library_folder",
-    "Queue a scan of a Library folder for movie, show or music folders HolyArrs could adopt. It is a dry run: nothing is adopted. Returns {job_id, dry_run: true}; follow the job with get_job: its result holds the plan (with a 'next' marker when the folder is big).",
+    "Queue a dry-run scan of a Library folder for folders HolyArrs could adopt; nothing is adopted. Returns {job_id}; the get_job result holds the plan, with a 'next' marker for a big folder.",
     {
       id: id.describe("Library folder id"),
-      after: z
-        .string()
-        .optional()
-        .describe(
-          "The 'next' marker of the previous plan, to scan the rest of a big folder; leave out to scan from the start",
-        ),
+      after: z.string().optional().describe("Previous plan's 'next' marker, to scan the rest"),
     },
     WRITE,
     async ({ id, after }) => {
@@ -418,8 +389,8 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "preview_tidy_library_folder",
-    "Preview 'Tidy my folders' for a movie Library folder: loose movie files at its top get a folder of their own. Moves nothing. Returns moves (from, to, name, year, extra files), blocked (with the problem), unmatched files, undo_files (what undo_tidy_library_folder would put back) and a hash. Pass that hash to tidy_library_folder to apply exactly this plan.",
-    { id: id.describe("Library folder id (a movie folder)") },
+    "Preview 'Tidy my folders' for a movie Library folder (loose movie files get a folder each); moves nothing. Returns moves, blocked, unmatched, undo_files and a hash for tidy_library_folder.",
+    { id: id.describe("Library folder id (movies)") },
     READ,
     async ({ id }) => {
       try {
@@ -432,13 +403,10 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "tidy_library_folder",
-    "Apply 'Tidy my folders': moves the loose movie files shown by preview_tidy_library_folder into their own folders. Two steps: call the preview first and pass its hash here. The hash must still match, otherwise nothing moves (the folder changed since the preview). The last tidy can be undone with undo_tidy_library_folder. Returns {moved, failed}.",
+    "Apply the tidy from preview_tidy_library_folder: pass its hash; if the folder changed since, nothing moves. Undo with undo_tidy_library_folder. Returns {moved, failed}.",
     {
-      id: id.describe("Library folder id (a movie folder)"),
-      hash: z
-        .string()
-        .regex(hashPattern)
-        .describe("The hash from preview_tidy_library_folder (64 hex characters)"),
+      id: id.describe("Library folder id (movies)"),
+      hash: z.string().regex(hashPattern).describe("Hash from the preview"),
     },
     WRITE,
     async ({ id, hash }) => {
@@ -452,7 +420,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_pick_rules",
-    "List Pick rules (quality profiles): id, name, kinds (movie, show, music), whether ready-made (preset) and how many things use them (in_use). Use get_pick_rules for the rules themselves.",
+    "List Pick rules (quality profiles): id, name, kinds, preset, in_use. get_pick_rules shows the rules themselves.",
     {},
     READ,
     async () => {
@@ -466,7 +434,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_pick_rules",
-    "Get one set of Pick rules in full: name, kinds, revision, the rules body (quality steps, traits and points, size limits, protocol, language, order) and what uses it. The body is the example to copy for create_pick_rules and update_pick_rules.",
+    "Get one set of Pick rules in full: name, kinds, revision, body and what uses it. The body is the example for create_pick_rules and update_pick_rules.",
     { id: id.describe("Pick rules id") },
     READ,
     async ({ id }) => {
@@ -480,27 +448,19 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "create_pick_rules",
-    `Make a new set of Pick rules. Either send a complete body (every key except the optional ones; the server rejects one that misses steps, good_enough_at, protocol.prefer, order or proper_policy.mode), or pass base_id to start from an existing set's body and send only the keys that differ (the easy way to copy a ready-made set). kinds is one to three of movie, show, music; music rules cannot share kinds and use the music steps and traits.\n\n${PICK_RULES_BODY}`,
+    `Make a new set of Pick rules from a complete body, or pass base_id and send only the keys that differ from that set (easiest way to copy a preset). Music rules cannot share kinds with movie or show.\n${PICK_RULES_BODY}`,
     {
-      name: z
-        .string()
-        .min(1)
-        .max(200)
-        .describe("Name, unique among Pick rules (1 to 200 characters)"),
+      name: z.string().min(1).max(200).describe("Unique name"),
       kinds: z
         .array(z.enum(["movie", "show", "music"]))
         .min(1)
         .max(3)
-        .describe("Kinds these rules are for; music cannot be combined with movie or show"),
+        .describe("Kinds these rules are for"),
       body: z
         .record(z.string(), z.unknown())
         .optional()
-        .describe(
-          "The rules document. Required unless base_id is given; with base_id, its top-level keys replace the same keys of the base body",
-        ),
-      base_id: id
-        .optional()
-        .describe("Pick rules id whose body to start from (see list_pick_rules)"),
+        .describe("Rules body; required without base_id, else its keys replace the base's"),
+      base_id: id.optional().describe("Pick rules id to start from (list_pick_rules)"),
     },
     WRITE,
     async ({ name, kinds, body, base_id }) => {
@@ -523,7 +483,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "update_pick_rules",
-    `Change a set of Pick rules. The server replaces the whole set, so this reads the current one and merges what you send: name and kinds replace the old values, and the top-level keys of body replace the same keys of the stored body (send a nested key such as traits or size_limits in full). Ready-made sets keep their name and kinds but their rules may change. A set in use cannot lose a kind in use or switch between video and music. Saving queues a re-check of the titles that use it.\n\n${PICK_RULES_BODY}`,
+    "Change a set of Pick rules (body keys as in create_pick_rules; saving re-checks the titles that use it). Given top-level body keys replace the stored ones whole, so send a nested key such as traits in full. A set in use cannot lose a kind in use or switch between video and music.",
     {
       id: id.describe("Pick rules id"),
       name: z.string().min(1).max(200).optional().describe("New name"),
@@ -532,11 +492,11 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
         .min(1)
         .max(3)
         .optional()
-        .describe("New kinds, replacing the old list"),
+        .describe("New kinds, replacing the old"),
       body: z
         .record(z.string(), z.unknown())
         .optional()
-        .describe("Rules keys to change; keys left out keep their stored value"),
+        .describe("Body keys to change; the rest keep their value"),
     },
     UPDATE,
     async ({ id, name, kinds, body }) => {
@@ -561,7 +521,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "delete_pick_rules",
-    "Delete a set of Pick rules. Refused when anything uses them (versions, Library folders, Outside lists, request settings, Movies and TV defaults; the error says what) and for ready-made sets.",
+    "Delete a set of Pick rules. Refused for ready-made sets and when anything uses it (the error says what).",
     { id: id.describe("Pick rules id") },
     DELETE,
     async ({ id }) => {
@@ -575,12 +535,9 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_own_traits",
-    "List your own traits (HolyArrs's custom formats): tests on a release's name, release group or size that Pick rules can give points to. Shows id, key (how Pick rules name it, own:<id>), name, match, terms and, for traits synced from TRaSH Guides or imported, the source and how many tests (spec_count). Pass detailed for the full tests.",
+    "List own traits (custom formats): tests on a release's name, group or size that Pick rules can score. Shows id, key (own:<id>), name, match, terms, and for synced or imported ones source and spec_count.",
     {
-      detailed: z
-        .boolean()
-        .optional()
-        .describe("Return the full trait objects including synced tests (specs)"),
+      detailed: z.boolean().optional().describe("Include the synced tests (specs)"),
     },
     READ,
     async ({ detailed }) => {
@@ -601,19 +558,15 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   const traitMatch = z.enum(["name", "group", "size"]);
   const traitTermsText =
-    "Terms (1 to 50). For name and group: plain words matched case-insensitively (anywhere in the name, or as the whole group), or a /regex/ pattern. For size: exactly one range in GB such as 60-, -8 or 2-8";
+    "1 to 50 terms. name/group: words (case-insensitive) or /regex/. size: one GB range such as 60-, -8 or 2-8";
   const traitTerms = z.array(z.string()).min(1).max(50).describe(traitTermsText);
 
   server.tool(
     "create_own_trait",
-    "Create an own trait: a named test on a release. match 'name' tests the release name, 'group' the release group, 'size' its size in GB. Use it in Pick rules through its key own:<id> (traits, must_have or never).",
+    "Create an own trait: a named test on a release's name, group or size in GB. Use it in Pick rules by its key own:<id> (traits, must_have or never).",
     {
-      name: z
-        .string()
-        .min(1)
-        .max(60)
-        .describe("Name, unique among your traits (1 to 60 characters)"),
-      match: traitMatch.describe("What the terms test: name, group or size"),
+      name: z.string().min(1).max(60).describe("Unique name"),
+      match: traitMatch.describe("What the terms test"),
       terms: traitTerms,
     },
     WRITE,
@@ -628,12 +581,12 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "update_own_trait",
-    "Change an own trait. The server replaces name, match and terms together, so this reads the current trait and merges what you send. Pick rules that use it judge by the new terms from then on. Traits synced from TRaSH Guides or imported from an old app cannot be edited by hand.",
+    "Change an own trait; fields you leave out keep their value. Pick rules using it judge by the new terms. Traits synced from TRaSH Guides or imported cannot be edited.",
     {
       id: id.describe("Own trait id"),
       name: z.string().min(1).max(60).optional().describe("New name"),
-      match: traitMatch.optional().describe("New match: name, group or size"),
-      terms: traitTerms.optional().describe(traitTermsText),
+      match: traitMatch.optional().describe("New match"),
+      terms: traitTerms.optional().describe("New terms"),
     },
     UPDATE,
     async ({ id, name, match, terms }) => {
@@ -658,7 +611,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "delete_own_trait",
-    "Delete an own trait. It is also taken out of every Pick rules set's traits, must_have and never lists. Returns how many Pick rules changed (pick_rules_changed).",
+    "Delete an own trait and take it out of every Pick rules set. Returns pick_rules_changed.",
     { id: id.describe("Own trait id") },
     DELETE,
     async ({ id }) => {
@@ -672,7 +625,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_outside_lists",
-    "List Outside lists (import lists: TMDB, Trakt and MDBList lists whose titles are added to the Library): id, name, kind, title_kind, ref, target Library folder and Pick rules, keep_up_to_date, search_on_add, release_gate, enabled, sync interval, and the last sync result or error.",
+    "List Outside lists (TMDB, Trakt and MDBList import lists): id, name, kind, target Library folder and Pick rules, flags, sync interval and last result or error.",
     {},
     READ,
     async () => {
@@ -686,7 +639,7 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_alerts",
-    "List Alerts (notifications to Discord, email, webhook, Telegram, ntfy, Gotify or Pushover): id, name, kind, enabled, the moments that trigger it, the last send time and error. Also returns the moments an Alert can listen to. Secrets are masked, and ntfy topics and Pushover user keys are hidden. Adding or changing Alerts holds secrets, so it is done in the HolyArrs UI.",
+    "List Alerts (Discord, email, webhook, Telegram, ntfy, Gotify, Pushover): id, name, kind, enabled, moments, last send and error, plus the moments available. Secrets are masked. Added in the HolyArrs UI.",
     {},
     READ,
     async () => {
@@ -697,6 +650,25 @@ export function registerProviderTools(server: McpServer, client: HolyArrsClient)
       }
     },
   );
+
+  for (const p of pausables) {
+    server.tool(
+      p.name,
+      p.description,
+      {
+        id: id.describe(`${p.label} id`),
+        paused: z.boolean().describe("true to pause, false to resume"),
+      },
+      UPDATE,
+      async ({ id, paused }) => {
+        try {
+          return ok(await client.post(`/api/v1/${p.route}/${id}/${paused ? "pause" : "resume"}`));
+        } catch (e) {
+          return err(e);
+        }
+      },
+    );
+  }
 
   for (const a of actions) {
     server.tool(

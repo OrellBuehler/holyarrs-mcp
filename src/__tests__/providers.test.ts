@@ -22,8 +22,7 @@ describe("provider tools", () => {
       "list_sources",
       "get_source_stats",
       "test_source",
-      "pause_source",
-      "resume_source",
+      "set_source_paused",
       "retry_source",
       "test_source_search",
       "list_source_sites",
@@ -31,8 +30,7 @@ describe("provider tools", () => {
       "check_bridge",
       "list_downloaders",
       "test_downloader",
-      "pause_downloader",
-      "resume_downloader",
+      "set_downloader_paused",
       "set_downloader_speed_limit",
       "list_media_servers",
       "test_media_server",
@@ -59,6 +57,9 @@ describe("provider tools", () => {
     ]) {
       expect(tools.has(name), name).toBe(true);
     }
+    for (const name of ["pause_source", "resume_source", "pause_downloader", "resume_downloader"]) {
+      expect(tools.has(name), name).toBe(false);
+    }
     for (const name of tools.keys()) {
       expect(name, name).not.toMatch(
         /^(add|create|update|delete|remove)_(source|bridge|downloader|media_server|alert)$/,
@@ -67,7 +68,7 @@ describe("provider tools", () => {
   });
 
   it("annotates by what the tool does", () => {
-    for (const name of ["pause_source", "resume_source", "pause_downloader", "resume_downloader"]) {
+    for (const name of ["set_source_paused", "set_downloader_paused"]) {
       expect(annotations.get(name), name).toEqual({
         readOnlyHint: false,
         destructiveHint: false,
@@ -164,13 +165,9 @@ describe("provider tools", () => {
   describe("id-only actions", () => {
     const actions: [string, string, string, string][] = [
       ["test_source", "POST", "sources", "test"],
-      ["pause_source", "POST", "sources", "pause"],
-      ["resume_source", "POST", "sources", "resume"],
       ["retry_source", "POST", "sources", "try"],
       ["check_bridge", "POST", "bridges", "check"],
       ["test_downloader", "POST", "downloaders", "test"],
-      ["pause_downloader", "POST", "downloaders", "pause"],
-      ["resume_downloader", "POST", "downloaders", "resume"],
       ["test_media_server", "POST", "media-servers", "test"],
       ["check_library_folder", "POST", "library-folders", "check"],
       ["undo_tidy_library_folder", "POST", "library-folders", "tidy/undo"],
@@ -190,6 +187,34 @@ describe("provider tools", () => {
         expect(payload(res)).toEqual({ ok: true });
       },
     );
+
+    it.each([
+      ["set_source_paused", "sources", true, "pause"],
+      ["set_source_paused", "sources", false, "resume"],
+      ["set_downloader_paused", "downloaders", true, "pause"],
+      ["set_downloader_paused", "downloaders", false, "resume"],
+    ])(
+      "%s posts to the %s route to pause or resume by the paused flag",
+      async (name, route, paused, action) => {
+        mockFetch.mockResolvedValueOnce(mockJson({ id: 7 }));
+        const res = await tools.get(name)!({ id: 7, paused });
+        const call = callAt(mockFetch);
+        expect(call.method).toBe("POST");
+        expect(call.url).toBe(`${BASE}/${route}/7/${action}`);
+        expect(call.body).toBeUndefined();
+        expect(payload(res)).toEqual({ id: 7 });
+      },
+    );
+
+    it("set_source_paused and set_downloader_paused require a boolean paused flag", () => {
+      for (const name of ["set_source_paused", "set_downloader_paused"]) {
+        const shape = z.object(schemas.get(name) as z.ZodRawShape);
+        expect(shape.safeParse({ id: 1, paused: true }).success, name).toBe(true);
+        expect(shape.safeParse({ id: 1, paused: false }).success, name).toBe(true);
+        expect(shape.safeParse({ id: 1 }).success, name).toBe(false);
+        expect(shape.safeParse({ id: 1, paused: "yes" }).success, name).toBe(false);
+      }
+    });
 
     it("surfaces the server's error text", async () => {
       mockFetch.mockResolvedValueOnce(mockError(404, JSON.stringify({ error: "no such Source" })));

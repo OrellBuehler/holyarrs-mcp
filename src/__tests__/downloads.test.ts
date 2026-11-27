@@ -135,39 +135,15 @@ describe("download tools", () => {
       expect(data.totals).toEqual({ speed: 5_000_000, up_speed: 100 });
       expect(data.clients).toEqual([{ id: 3, name: "qBittorrent", health: "ok" }]);
       expect(data.outside_total).toBe(1);
-      expect(data.next_cursor).toBe("");
-      for (const noise of ["outside_rest", "revs", "boot"]) expect(data).not.toHaveProperty(noise);
+      for (const noise of ["outside_rest", "revs", "boot", "next_cursor"]) {
+        expect(data).not.toHaveProperty(noise);
+      }
     });
 
-    it("includes outside rows, paging and the downloader filter on request", async () => {
+    it("passes the limit on", async () => {
       mockFetch.mockResolvedValueOnce(mockJson(view));
-      const data = payload(
-        await tools.get("list_downloads")!({
-          limit: 50,
-          downloader_id: 3,
-          include_outside: true,
-          outside_limit: 1000,
-          cursor: "200",
-        }),
-      );
-      expect(callAt(mockFetch).url).toBe(
-        `${BASE}/downloads/view?limit=50&client=3&outside_limit=1000&cursor=200`,
-      );
-      expect(data.downloads).toHaveLength(2);
-      expect(data.downloads[1]).toMatchObject({
-        id: 0,
-        name: "Some.Linux.ISO",
-        outside: true,
-        client_item: true,
-        hash: "def456",
-        downloader_id: 3,
-      });
-    });
-
-    it("ignores outside paging when outside rows are not asked for", async () => {
-      mockFetch.mockResolvedValueOnce(mockJson(view));
-      await tools.get("list_downloads")!({ outside_limit: 10, cursor: "5" });
-      expect(callAt(mockFetch).url).toBe(`${BASE}/downloads/view`);
+      await tools.get("list_downloads")!({ limit: 50 });
+      expect(callAt(mockFetch).url).toBe(`${BASE}/downloads/view?limit=50`);
     });
 
     it("returns the raw rows when detailed, still hiding outside rows", async () => {
@@ -175,75 +151,6 @@ describe("download tools", () => {
       const data = payload(await tools.get("list_downloads")!({ detailed: true }));
       expect(data.downloads).toEqual([ownRow]);
       expect(data.boot).toBe("48e453f725a9");
-    });
-
-    it("rejects a cursor that is not a number", () => {
-      const shape = z.object(schemas.get("list_downloads") as z.ZodRawShape);
-      expect(shape.safeParse({ cursor: "200" }).success).toBe(true);
-      expect(shape.safeParse({ cursor: "../x" }).success).toBe(false);
-    });
-
-    it("says outside rows have no id", () => {
-      expect(descriptions.get("list_downloads")).toContain("include_outside");
-      expect(descriptions.get("list_downloads")).toContain("cannot act on them");
-    });
-  });
-
-  describe("list_download_records", () => {
-    const record = {
-      ID: 12,
-      CreatedAt: "2026-01-09T00:00:00Z",
-      UpdatedAt: "2026-01-09T01:00:00Z",
-      DownloaderID: 3,
-      ReleaseID: 41,
-      SlotIDs: [1, 2],
-      ExternalID: "abc123",
-      Progress: 0.5,
-      Speed: 10,
-      State: "downloading",
-      StateReason: null,
-      FilesSeen: [{ Name: "x" }],
-      SavePath: "/downloads",
-      StartedAt: "2026-01-09T00:00:00Z",
-      FinishedAt: null,
-      ConfirmedEdition: "",
-    };
-
-    it("reads the newest records and summarizes Go field names", async () => {
-      mockFetch.mockResolvedValueOnce(mockJson({ downloads: [record] }));
-      const data = payload(await tools.get("list_download_records")!({ limit: 5 }));
-      expect(callAt(mockFetch).url).toBe(`${BASE}/downloads?limit=5`);
-      expect(data.downloads).toEqual([
-        {
-          id: 12,
-          downloader_id: 3,
-          release_id: 41,
-          slot_ids: [1, 2],
-          external_id: "abc123",
-          state: "downloading",
-          state_reason: null,
-          progress: 0.5,
-          confirmed_edition: "",
-          started_at: "2026-01-09T00:00:00Z",
-          finished_at: null,
-          updated_at: "2026-01-09T01:00:00Z",
-        },
-      ]);
-    });
-
-    it("also reads records that already use snake_case", async () => {
-      mockFetch.mockResolvedValueOnce(
-        mockJson({ downloads: [{ id: 2, downloader_id: 3, state: "finished" }] }),
-      );
-      const data = payload(await tools.get("list_download_records")!({}));
-      expect(callAt(mockFetch).url).toBe(`${BASE}/downloads`);
-      expect(data.downloads).toEqual([{ id: 2, downloader_id: 3, state: "finished" }]);
-    });
-
-    it("returns the raw records when detailed", async () => {
-      mockFetch.mockResolvedValueOnce(mockJson({ downloads: [record] }));
-      const data = payload(await tools.get("list_download_records")!({ detailed: true }));
-      expect(data.downloads[0]).toEqual(record);
     });
   });
 
@@ -270,43 +177,62 @@ describe("download tools", () => {
   });
 
   describe("controls on one download", () => {
-    it.each([
-      ["pause_download", "pause"],
-      ["resume_download", "resume"],
-      ["move_download_to_top", "top"],
-      ["recheck_download", "recheck"],
-      ["reannounce_download", "reannounce"],
-    ])("%s posts to /downloads/{id}/%s without a body", async (name, path) => {
-      mockFetch.mockResolvedValueOnce(mockJson({ ok: true }));
-      const res = await tools.get(name)!({ id: 12 });
-      const call = callAt(mockFetch);
-      expect(call.method).toBe("POST");
-      expect(call.url).toBe(`${BASE}/downloads/12/${path}`);
-      expect(call.body).toBeUndefined();
-      expect(payload(res)).toEqual({ ok: true });
+    it.each(["pause", "resume", "top", "recheck", "reannounce"])(
+      "control_download posts %s to /downloads/{id}/%s without a body",
+      async (action) => {
+        mockFetch.mockResolvedValueOnce(mockJson({ ok: true }));
+        const res = await tools.get("control_download")!({ id: 12, action });
+        const call = callAt(mockFetch);
+        expect(call.method).toBe("POST");
+        expect(call.url).toBe(`${BASE}/downloads/12/${action}`);
+        expect(call.body).toBeUndefined();
+        expect(payload(res)).toEqual({ ok: true });
+      },
+    );
+
+    it("control_download only accepts the five actions and cannot reach other routes", () => {
+      const shape = z.object(schemas.get("control_download") as z.ZodRawShape);
+      for (const action of ["pause", "resume", "top", "recheck", "reannounce"]) {
+        expect(shape.safeParse({ id: 1, action }).success).toBe(true);
+      }
+      for (const action of ["remove", "../mark-failed", "pause-all", ""]) {
+        expect(shape.safeParse({ id: 1, action }).success).toBe(false);
+      }
+      expect(shape.safeParse({ id: 1 }).success).toBe(false);
+    });
+
+    it("control_download says recheck and reannounce are torrent-only", () => {
+      expect(descriptions.get("control_download")).toContain("torrent-only");
     });
 
     it("reports a Downloader that does not offer the control", async () => {
       mockFetch.mockResolvedValueOnce(
         mockError(409, JSON.stringify({ error: "this Downloader does not offer that control" })),
       );
-      const res = await tools.get("recheck_download")!({ id: 12 });
+      const res = await tools.get("control_download")!({ id: 12, action: "recheck" });
       expect(res.isError).toBe(true);
       expect(res.content[0].text).toContain("does not offer that control");
     });
 
     it.each([
-      ["pause_all_downloads", "pause-all"],
-      ["resume_all_downloads", "resume-all"],
-    ])("%s posts to /downloads/%s", async (name, path) => {
+      [true, "pause-all"],
+      [false, "resume-all"],
+    ])("set_downloads_paused %s posts to /downloads/%s", async (paused, path) => {
       const body = { clients: [{ id: 3, name: "qBittorrent", controls: true }] };
       mockFetch.mockResolvedValueOnce(mockJson(body));
-      const res = await tools.get(name)!({});
+      const res = await tools.get("set_downloads_paused")!({ paused });
       const call = callAt(mockFetch);
       expect(call.method).toBe("POST");
       expect(call.url).toBe(`${BASE}/downloads/${path}`);
       expect(call.body).toBeUndefined();
       expect(payload(res)).toEqual(body);
+    });
+
+    it("set_downloads_paused needs the paused flag", () => {
+      const shape = z.object(schemas.get("set_downloads_paused") as z.ZodRawShape);
+      expect(shape.safeParse({}).success).toBe(false);
+      expect(shape.safeParse({ paused: "yes" }).success).toBe(false);
+      expect(shape.safeParse({ paused: false }).success).toBe(true);
     });
   });
 
@@ -322,16 +248,11 @@ describe("download tools", () => {
 
     it("sends the choices it was given", async () => {
       mockFetch.mockResolvedValueOnce(mockJson({ id: 12, state: "cleaned" }));
-      await tools.get("remove_download")!({
-        id: 12,
-        delete_files: true,
-        turn_down: true,
-        search_again: true,
-      });
+      await tools.get("remove_download")!({ id: 12, delete_files: true, turn_down: true });
       expect(callAt(mockFetch).body).toEqual({
         delete_files: true,
         turn_down: true,
-        search_again: true,
+        search_again: false,
       });
     });
 
@@ -339,7 +260,6 @@ describe("download tools", () => {
       const text = descriptions.get("remove_download")!;
       expect(text).toContain("delete_files");
       expect(text).toContain("this tool sends false");
-      expect(text).toContain("search_again only has an effect together with turn_down");
     });
 
     it("reports a download that is being imported", async () => {
@@ -501,31 +421,17 @@ describe("download tools", () => {
     });
 
     it.each([
-      [{ candidate: "tmdb:603" }, { candidate: "tmdb:603" }],
-      [{ not_media: true }, { not_media: true }],
-      [{ skip: true }, { skip: true }],
-    ])("answer_download_match sends %j", async (args, body) => {
+      ["tmdb:603", { candidate: "tmdb:603" }],
+      ["not_media", { not_media: true }],
+      ["skip", { skip: true }],
+    ])("answer_download_match sends %j", async (answer, body) => {
       mockFetch.mockResolvedValueOnce(mockJson({ id: 5, state: "linked" }));
-      const res = await tools.get("answer_download_match")!({ id: 5, ...args });
+      const res = await tools.get("answer_download_match")!({ id: 5, answer });
       const call = callAt(mockFetch);
       expect(call.method).toBe("POST");
       expect(call.url).toBe(`${BASE}/downloads/matches/5/pick`);
       expect(call.body).toEqual(body);
       expect(payload(res)).toEqual({ id: 5, state: "linked" });
-    });
-
-    it("answer_download_match needs exactly one answer", async () => {
-      for (const args of [
-        {},
-        { skip: true, not_media: true },
-        { candidate: "tmdb:1", skip: true },
-        { skip: false },
-      ]) {
-        const res = await tools.get("answer_download_match")!({ id: 5, ...args });
-        expect(res.isError).toBe(true);
-        expect(res.content[0].text).toContain("exactly one");
-      }
-      expect(mockFetch).not.toHaveBeenCalled();
     });
 
     it("run_download_matching posts to the matcher", async () => {
@@ -540,36 +446,26 @@ describe("download tools", () => {
   });
 
   describe("confirm_download_edition", () => {
-    it("puts the edition with confirm and retry", async () => {
+    it("puts the edition with confirm", async () => {
       mockFetch.mockResolvedValueOnce(
-        mockJson({ download_id: 12, edition: "Director's Cut", confirmed: true, job_id: 31 }),
+        mockJson({ download_id: 12, edition: "Director's Cut", confirmed: true }),
       );
       const res = await tools.get("confirm_download_edition")!({
         id: 12,
         edition: "Director's Cut",
         confirm: true,
-        retry: true,
       });
       const call = callAt(mockFetch);
       expect(call.method).toBe("PUT");
       expect(call.url).toBe(`${BASE}/downloads/12/edition`);
-      expect(call.body).toEqual({ edition: "Director's Cut", confirm: true, retry: true });
-      expect(payload(res)).toMatchObject({ confirmed: true, job_id: 31 });
+      expect(call.body).toEqual({ edition: "Director's Cut", confirm: true });
+      expect(payload(res)).toMatchObject({ confirmed: true });
     });
 
-    it("sends only confirm and the edition by default", async () => {
-      mockFetch.mockResolvedValueOnce(mockJson({ confirmed: true }));
-      await tools.get("confirm_download_edition")!({ id: 12, edition: "Extended", confirm: true });
-      expect(callAt(mockFetch).body).toEqual({ edition: "Extended", confirm: true });
-    });
-
-    it("needs an edition of 1 to 40 characters and the confirm flag", () => {
+    it("needs an edition and the confirm flag", () => {
       const shape = z.object(schemas.get("confirm_download_edition") as z.ZodRawShape);
       expect(shape.safeParse({ id: 1, edition: "Extended", confirm: true }).success).toBe(true);
       expect(shape.safeParse({ id: 1, edition: "", confirm: true }).success).toBe(false);
-      expect(shape.safeParse({ id: 1, edition: "x".repeat(41), confirm: true }).success).toBe(
-        false,
-      );
       expect(shape.safeParse({ id: 1, edition: "Extended" }).success).toBe(false);
     });
   });
@@ -648,13 +544,12 @@ describe("download tools", () => {
       });
     });
 
-    it("scan_manual_import shows at most limit files and says how many there are", async () => {
-      mockFetch.mockResolvedValueOnce(
-        mockJson({ path: "/d", files: [file(1), file(2), file(3)], more: true }),
-      );
-      const data = payload(await tools.get("scan_manual_import")!({ path: "/d", limit: 2 }));
-      expect(data).toMatchObject({ total: 3, shown: 2, more: true });
-      expect(data.files).toHaveLength(2);
+    it("scan_manual_import shows at most 200 files and says how many there are", async () => {
+      const many = Array.from({ length: 250 }, (_, i) => file(i));
+      mockFetch.mockResolvedValueOnce(mockJson({ path: "/d", files: many, more: true }));
+      const data = payload(await tools.get("scan_manual_import")!({ path: "/d" }));
+      expect(data).toMatchObject({ total: 250, shown: 200, more: true });
+      expect(data.files).toHaveLength(200);
     });
 
     it("scan_manual_import returns the raw scan when detailed", async () => {
@@ -679,15 +574,7 @@ describe("download tools", () => {
     it("import_files_by_hand posts the items as given", async () => {
       const items = [
         { path: "/downloads/a.mkv", slot_id: 101 },
-        {
-          path: "/downloads/b.mkv",
-          title_id: 9,
-          season: 1,
-          episode: 2,
-          version_id: 2,
-          mode: "move",
-          replace: true,
-        },
+        { path: "/downloads/b.mkv", slot_id: 102, replace: true },
       ];
       const answer = {
         results: [
@@ -705,44 +592,31 @@ describe("download tools", () => {
       expect(payload(res)).toEqual(answer);
     });
 
-    it("import_files_by_hand takes 1 to 500 items and copy or move", () => {
+    it("import_files_by_hand takes 1 to 500 items that each name a file and a Slot", () => {
       const shape = z.object(schemas.get("import_files_by_hand") as z.ZodRawShape);
       const item = { path: "/a.mkv", slot_id: 1 };
       expect(shape.safeParse({ items: [item] }).success).toBe(true);
       expect(shape.safeParse({ items: [] }).success).toBe(false);
       expect(shape.safeParse({ items: Array(501).fill(item) }).success).toBe(false);
-      expect(shape.safeParse({ items: [{ ...item, mode: "copy" }] }).success).toBe(true);
-      expect(shape.safeParse({ items: [{ ...item, mode: "link" }] }).success).toBe(false);
       expect(shape.safeParse({ items: [{ slot_id: 1 }] }).success).toBe(false);
+      expect(shape.safeParse({ items: [{ path: "/a.mkv" }] }).success).toBe(false);
     });
 
-    it("says that copy is the default and move removes the original", () => {
-      const text = descriptions.get("import_files_by_hand")!;
-      expect(text).toContain("mode copy (the default)");
-      expect(text).toContain("move removes the original");
+    it("says that replace moves the old file to Recently deleted", () => {
+      expect(descriptions.get("import_files_by_hand")).toContain("replace is true");
     });
   });
 
   it("annotates each tool by what it does", () => {
     const read = [
       "list_downloads",
-      "list_download_records",
       "list_download_clients",
       "list_imports",
       "list_download_matches",
       "scan_manual_import",
     ];
-    const update = [
-      "pause_download",
-      "resume_download",
-      "move_download_to_top",
-      "pause_all_downloads",
-      "resume_all_downloads",
-      "confirm_download_edition",
-    ];
+    const update = ["control_download", "set_downloads_paused", "confirm_download_edition"];
     const write = [
-      "recheck_download",
-      "reannounce_download",
       "import_download",
       "answer_download_match",
       "run_download_matching",
@@ -770,13 +644,24 @@ describe("download tools", () => {
     expect(tools.size).toBe(read.length + update.length + write.length + del.length + 1);
   });
 
-  it("takes only positive integers as download ids", () => {
+  it("no longer has the per-action control tools or the raw record list", () => {
     for (const name of [
       "pause_download",
       "resume_download",
       "move_download_to_top",
       "recheck_download",
       "reannounce_download",
+      "pause_all_downloads",
+      "resume_all_downloads",
+      "list_download_records",
+    ]) {
+      expect(tools.has(name), name).toBe(false);
+    }
+  });
+
+  it("takes only positive integers as download ids", () => {
+    for (const name of [
+      "control_download",
       "remove_download",
       "mark_download_failed",
       "import_download",

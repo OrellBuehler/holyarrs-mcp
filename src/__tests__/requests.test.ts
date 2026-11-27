@@ -85,20 +85,8 @@ describe("request tools", () => {
 
   it("list_requests forwards its filters and paging", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({ asks: [], counts: {}, total: 0 }));
-    await tools.get("list_requests")!({
-      mine: true,
-      state: "asked",
-      kind: "artist",
-      limit: 20,
-      offset: 40,
-    });
-    expect(callAt(mockFetch).url).toBe(
-      `${BASE}/asks?mine=1&state=asked&kind=artist&limit=20&offset=40`,
-    );
-
-    mockFetch.mockResolvedValueOnce(mockJson({ asks: [], counts: {}, total: 0 }));
-    await tools.get("list_requests")!({ mine: false });
-    expect(callAt(mockFetch, 1).url).toBe(`${BASE}/asks`);
+    await tools.get("list_requests")!({ state: "asked", kind: "show", limit: 20, offset: 40 });
+    expect(callAt(mockFetch).url).toBe(`${BASE}/asks?state=asked&kind=show&limit=20&offset=40`);
   });
 
   it("list_requests keeps albums, problems and the title id of an artist ask", async () => {
@@ -133,13 +121,6 @@ describe("request tools", () => {
     expect(ask.decided_by).toBeUndefined();
   });
 
-  it("list_requests can return the full asks", async () => {
-    mockFetch.mockResolvedValueOnce(mockJson({ asks: [ASK], counts: {}, total: 1 }));
-    const body = payload(await tools.get("list_requests")!({ detailed: true }));
-    expect(body.asks[0].people).toHaveLength(1);
-    expect(body.asks[0].asked_by).toEqual({ id: 2, name: "anna" });
-  });
-
   it("get_request returns the full ask", async () => {
     mockFetch.mockResolvedValueOnce(mockJson(ASK));
     const res = await tools.get("get_request")!({ id: 7 });
@@ -166,27 +147,17 @@ describe("request tools", () => {
       id: "tvdb:81189",
       kind: "show",
       seasons: [1, 3],
-      episodes: [{ season: 2, episodes: [1, 2, 5] }],
-      follow: false,
       four_k: true,
-      quality: "4k",
     });
     expect(callAt(mockFetch).body).toEqual({
       id: "tvdb:81189",
       kind: "show",
       seasons: [1, 3],
-      episodes: [{ season: 2, episodes: [1, 2, 5] }],
-      follow: false,
       four_k: true,
-      quality: "4k",
     });
 
-    await tools.get("create_request")!({ id: "imdb:tt0903747", kind: "show", future_only: true });
-    expect(callAt(mockFetch, 1).body).toEqual({
-      id: "imdb:tt0903747",
-      kind: "show",
-      future_only: true,
-    });
+    await tools.get("create_request")!({ id: "imdb:tt0903747", kind: "show" });
+    expect(callAt(mockFetch, 1).body).toEqual({ id: "imdb:tt0903747", kind: "show" });
 
     await tools.get("create_request")!({
       id: "mbid:8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
@@ -234,34 +205,23 @@ describe("request tools", () => {
     expect(payload(res).ask.id).toBe(7);
   });
 
-  it("approve_request sends the chosen folder, rules and partial picks", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockJson({ ask: ASK, notice: "The quality you picked was not used" }),
-    );
-    const res = await tools.get("approve_request")!({
+  it("approve_request sends the note and partial picks", async () => {
+    mockFetch.mockResolvedValueOnce(mockJson({ ask: ASK }));
+    await tools.get("approve_request")!({
       id: 7,
       note: "Enjoy",
-      library_folder_id: 3,
-      pick_rules_id: 2,
-      quality: "4k",
-      audio_languages: ["en", "ja"],
+      library_folder_id: 2,
+      pick_rules_id: 3,
       seasons: [1],
-      episodes: [{ season: 2, episodes: [4] }],
       albums: ["0b7a2e0e-5a45-4d0e-9d36-5d3e2d0b1e1a"],
-      songs: [{ album: "0b7a2e0e-5a45-4d0e-9d36-5d3e2d0b1e1a", recordings: ["r1", "r2"] }],
     });
     expect(callAt(mockFetch).body).toEqual({
       note: "Enjoy",
-      library_folder_id: 3,
-      pick_rules_id: 2,
-      quality: "4k",
-      audio_languages: ["en", "ja"],
+      library_folder_id: 2,
+      pick_rules_id: 3,
       seasons: [1],
-      episodes: [{ season: 2, episodes: [4] }],
       albums: ["0b7a2e0e-5a45-4d0e-9d36-5d3e2d0b1e1a"],
-      songs: [{ album: "0b7a2e0e-5a45-4d0e-9d36-5d3e2d0b1e1a", recordings: ["r1", "r2"] }],
     });
-    expect(payload(res).notice).toContain("not used");
   });
 
   it("approve_request limits the note to 500 characters", () => {
@@ -309,27 +269,19 @@ describe("request tools", () => {
     expect(payload(res)).toEqual({ removed: 2 });
   });
 
-  it("remove_requests passes filters, only and failed_downloads", async () => {
+  it("remove_requests passes a filter, alone or narrowed by ids", async () => {
     mockFetch
       .mockResolvedValueOnce(mockJson({ removed: 9 }))
-      .mockResolvedValueOnce(mockJson({ removed: 1 }))
-      .mockResolvedValueOnce(mockJson({ removed: 3 }));
+      .mockResolvedValueOnce(mockJson({ removed: 1 }));
     await tools.get("remove_requests")!({ filter: "finished" });
     expect(callAt(mockFetch).body).toEqual({ filter: "finished" });
 
-    await tools.get("remove_requests")!({ ids: [4, 5], only: "failed" });
-    expect(callAt(mockFetch, 1).body).toEqual({ ids: [4, 5], only: "failed" });
-
-    await tools.get("remove_requests")!({ filter: "failed", ids: [4], failed_downloads: [8, 9] });
-    expect(callAt(mockFetch, 2).body).toEqual({
-      filter: "failed",
-      ids: [4],
-      failed_downloads: [8, 9],
-    });
+    await tools.get("remove_requests")!({ filter: "failed", ids: [4, 5] });
+    expect(callAt(mockFetch, 1).body).toEqual({ filter: "failed", ids: [4, 5] });
   });
 
   it("remove_requests refuses to send nothing", async () => {
-    for (const args of [{}, { ids: [] }, { only: "failed" }, { failed_downloads: [3] }]) {
+    for (const args of [{}, { ids: [] }]) {
       const res = await tools.get("remove_requests")!(args);
       expect(res.isError).toBe(true);
       expect(res.content[0].text).toContain("Send ids, or a filter");
@@ -427,17 +379,11 @@ describe("request tools", () => {
       });
     });
 
-    it("list_reports forwards its filters and can return everything", async () => {
+    it("list_reports forwards its filters", async () => {
       mockFetch.mockResolvedValueOnce(mockJson({ open: 1, reports: [REPORT] }));
-      const res = await tools.get("list_reports")!({
-        state: "open",
-        title_id: 12,
-        mine: true,
-        limit: 10,
-        detailed: true,
-      });
-      expect(callAt(mockFetch).url).toBe(`${BASE}/reports?state=open&title_id=12&mine=1&limit=10`);
-      expect(payload(res).reports[0].poster).toBe("/api/v1/artwork/p");
+      const res = await tools.get("list_reports")!({ state: "open", title_id: 12, limit: 10 });
+      expect(callAt(mockFetch).url).toBe(`${BASE}/reports?state=open&title_id=12&limit=10`);
+      expect(payload(res).reports[0].poster).toBeUndefined();
     });
 
     it("create_report posts only the given fields", async () => {
@@ -450,23 +396,11 @@ describe("request tools", () => {
       expect(call.url).toBe(`${BASE}/reports`);
       expect(call.body).toEqual({ title_id: 12, kind: "wont_play" });
 
-      await tools.get("create_report")!({
-        title_id: 12,
-        kind: "subtitles",
-        note: "Out of sync",
-        season: 2,
-        item_id: 55,
-        album_id: 6,
-        version_id: 9,
-      });
+      await tools.get("create_report")!({ title_id: 12, kind: "subtitles", note: "Out of sync" });
       expect(callAt(mockFetch, 1).body).toEqual({
         title_id: 12,
         kind: "subtitles",
         note: "Out of sync",
-        season: 2,
-        item_id: 55,
-        album_id: 6,
-        version_id: 9,
       });
     });
 
@@ -534,11 +468,11 @@ describe("request tools", () => {
       mockFetch
         .mockResolvedValueOnce(mockJson(ENTRY, 201))
         .mockResolvedValueOnce(mockJson(ENTRY, 201));
-      await tools.get("add_never_add")!({ tmdb_id: "603", name: "The Matrix", reason: "seen it" });
+      await tools.get("add_never_add")!({ tmdb_id: "603", name: "The Matrix" });
       const call = callAt(mockFetch);
       expect(call.method).toBe("POST");
       expect(call.url).toBe(`${BASE}/never-add`);
-      expect(call.body).toEqual({ tmdb_id: "603", name: "The Matrix", reason: "seen it" });
+      expect(call.body).toEqual({ tmdb_id: "603", name: "The Matrix" });
 
       await tools.get("add_never_add")!({ tmdb_id: "1399", name: "Game of Thrones", kind: "show" });
       expect(callAt(mockFetch, 1).body).toEqual({
@@ -609,16 +543,6 @@ describe("request tools", () => {
       });
       expect(follows[1].tmdb_id).toBe("603");
       expect(follows[1].unfollow).toBeUndefined();
-    });
-
-    it("list_follows can return the raw follows", async () => {
-      mockFetch.mockResolvedValueOnce(
-        mockJson({
-          follows: [{ title_id: 12, kind: "show", unfollow: "/api/v1/titles/12/follow" }],
-        }),
-      );
-      const res = await tools.get("list_follows")!({ detailed: true });
-      expect(payload(res).follows[0].unfollow).toBe("/api/v1/titles/12/follow");
     });
 
     it("follow_title and unfollow_title use PUT and DELETE on the follow route", async () => {

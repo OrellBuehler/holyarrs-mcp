@@ -245,7 +245,7 @@ describe("title tools", () => {
     expect(payload(res)).toEqual(MOVIE);
   });
 
-  it("lookup_movie sends term and year and summarizes the candidates", async () => {
+  it("lookup_movie sends the term and summarizes the candidates", async () => {
     const entry = {
       name: "Dune: Part Two",
       year: 2024,
@@ -264,8 +264,8 @@ describe("title tools", () => {
       has_4k: true,
     };
     mockFetch.mockResolvedValueOnce(mockJson({ movies: [entry], attribution: "TMDB" }));
-    const res = await tools.get("lookup_movie")!({ term: "dune", year: 2024 });
-    expect(callAt(mockFetch).url).toBe(`${BASE}/titles/lookup?term=dune&year=2024`);
+    const res = await tools.get("lookup_movie")!({ term: "dune" });
+    expect(callAt(mockFetch).url).toBe(`${BASE}/titles/lookup?term=dune`);
     const body = payload(res);
     expect(body.attribution).toBe("TMDB");
     expect(body.movies[0]).toMatchObject({
@@ -292,7 +292,7 @@ describe("title tools", () => {
     }
   });
 
-  it("lookup_show sends the source and summarizes the candidates", async () => {
+  it("lookup_show sends the term and summarizes the candidates", async () => {
     mockFetch.mockResolvedValueOnce(
       mockJson({
         shows: [
@@ -313,8 +313,8 @@ describe("title tools", () => {
         attribution: "TMDB",
       }),
     );
-    const res = await tools.get("lookup_show")!({ term: "severance", source: "tmdb" });
-    expect(callAt(mockFetch).url).toBe(`${BASE}/shows/lookup?term=severance&source=tmdb`);
+    const res = await tools.get("lookup_show")!({ term: "severance" });
+    expect(callAt(mockFetch).url).toBe(`${BASE}/shows/lookup?term=severance`);
     const body = payload(res);
     expect(body.source).toBe("tmdb");
     expect(body.shows[0]).toMatchObject({
@@ -332,7 +332,7 @@ describe("title tools", () => {
     expect(callAt(mockFetch, 1).url).toBe(`${BASE}/shows/lookup?term=tvmaze%3A82`);
   });
 
-  it("lookup_artist asks for albums only when told to and summarizes", async () => {
+  it("lookup_artist sends the term and summarizes the candidates", async () => {
     const artist = {
       mbid: "69158f97-4c07-4c4e-baf8-4e4ab1ed666e",
       name: "Boards of Canada",
@@ -343,22 +343,19 @@ describe("title tools", () => {
       image: "/api/v1/artwork/x",
       popularity: { listeners: 1000 },
       title_id: 3,
-      ask_albums: [{ mbid: "a1", name: "Geogaddi", type: "album", kept: true, left_out: false }],
     };
     mockFetch.mockResolvedValueOnce(mockJson({ artists: [artist], source: "musicbrainz" }));
     const res = await tools.get("lookup_artist")!({
       term: "mbid:69158f97-4c07-4c4e-baf8-4e4ab1ed666e",
-      albums: true,
     });
     expect(callAt(mockFetch).url).toBe(
-      `${BASE}/artists/lookup?term=mbid%3A69158f97-4c07-4c4e-baf8-4e4ab1ed666e&albums=true`,
+      `${BASE}/artists/lookup?term=mbid%3A69158f97-4c07-4c4e-baf8-4e4ab1ed666e`,
     );
     const body = payload(res);
     expect(body.artists[0]).toMatchObject({
       mbid: artist.mbid,
       name: "Boards of Canada",
       title_id: 3,
-      ask_albums: artist.ask_albums,
     });
     expect(body.artists[0].popularity).toBeUndefined();
     expect(body.artists[0].image).toBeUndefined();
@@ -366,9 +363,13 @@ describe("title tools", () => {
     mockFetch.mockResolvedValueOnce(
       mockJson({ artists: [], source: "musicbrainz", pending: true }),
     );
-    const pending = await tools.get("lookup_artist")!({ term: "boards", albums: false });
+    const pending = await tools.get("lookup_artist")!({ term: "boards" });
     expect(callAt(mockFetch, 1).url).toBe(`${BASE}/artists/lookup?term=boards`);
     expect(payload(pending).pending).toBe(true);
+
+    mockFetch.mockResolvedValueOnce(mockJson({ artists: [artist] }));
+    const raw = payload(await tools.get("lookup_artist")!({ term: "boards", detailed: true }));
+    expect(raw.artists[0].popularity).toEqual({ listeners: 1000 });
   });
 
   it("add_movie posts only the given fields under the id key and summarizes the title", async () => {
@@ -378,10 +379,6 @@ describe("title tools", () => {
       library_folder_id: 1,
       pick_rules_id: 2,
       search_on_add: true,
-      release_gate: "in_cinemas",
-      gate_delay_days: 0,
-      more_versions: [{ label: "4K", pick_rules_id: 3 }],
-      follow: false,
     });
     const call = callAt(mockFetch);
     expect(call.url).toBe(`${BASE}/titles`);
@@ -391,10 +388,6 @@ describe("title tools", () => {
       library_folder_id: 1,
       pick_rules_id: 2,
       search_on_add: true,
-      release_gate: "in_cinemas",
-      gate_delay_days: 0,
-      more_versions: [{ label: "4K", pick_rules_id: 3 }],
-      follow: false,
     });
     const body = payload(res);
     expect(body.job_id).toBe(42);
@@ -412,17 +405,14 @@ describe("title tools", () => {
     expect(payload(await tools.get("add_movie")!({ external_id: "tmdb:1" }))).toEqual(off);
   });
 
-  it("add_show posts the season and order choices", async () => {
+  it("add_show posts the season choice", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({ title: SHOW, job_id: 7 }, 201));
     const res = await tools.get("add_show")!({
       external_id: "tmdb:95396",
       library_folder_id: 4,
+      pick_rules_id: 2,
       seasons: "latest",
-      new_seasons: "none",
-      episode_order: "aired",
-      details_source: "tmdb",
       search_on_add: false,
-      keep_up_to_date: true,
     });
     const call = callAt(mockFetch);
     expect(call.url).toBe(`${BASE}/shows`);
@@ -430,38 +420,29 @@ describe("title tools", () => {
     expect(call.body).toEqual({
       id: "tmdb:95396",
       library_folder_id: 4,
+      pick_rules_id: 2,
       seasons: "latest",
-      new_seasons: "none",
-      episode_order: "aired",
-      details_source: "tmdb",
       search_on_add: false,
-      keep_up_to_date: true,
     });
     const body = payload(res);
     expect(body.job_id).toBe(7);
     expect(body.title.show.season_count).toBe(2);
   });
 
-  it("add_artist posts the album choices", async () => {
+  it("add_artist posts the album choice", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({ title: ARTIST, job_id: 9 }, 201));
     const res = await tools.get("add_artist")!({
       external_id: "mbid:69158f97-4c07-4c4e-baf8-4e4ab1ed666e",
+      library_folder_id: 6,
       albums: "latest",
-      new_albums: "new",
-      album_types: ["album", "ep"],
-      secondary_types: ["studio", "live"],
-      release_statuses: ["official"],
     });
     const call = callAt(mockFetch);
     expect(call.url).toBe(`${BASE}/artists`);
     expect(call.method).toBe("POST");
     expect(call.body).toEqual({
       id: "mbid:69158f97-4c07-4c4e-baf8-4e4ab1ed666e",
+      library_folder_id: 6,
       albums: "latest",
-      new_albums: "new",
-      album_types: ["album", "ep"],
-      secondary_types: ["studio", "live"],
-      release_statuses: ["official"],
     });
     expect(payload(res).title.artist.included).toBe(6);
   });
@@ -503,31 +484,34 @@ describe("title tools", () => {
     expect(body.changes.gate_driver).toBe("digital");
   });
 
-  it("update_title keeps empty strings and lists and sends dry_run as a query flag", async () => {
+  it("update_title passes the movie gate and the show season choices", async () => {
+    mockFetch.mockResolvedValue(mockJson({ title: SHOW }));
+    await tools.get("update_title")!({ id: 1, release_gate: "in_cinemas" });
+    expect(callAt(mockFetch, 0).body).toEqual({ release_gate: "in_cinemas" });
+    await tools.get("update_title")!({ id: 2, new_seasons: "none", season_choice: "future" });
+    expect(callAt(mockFetch, 1).body).toEqual({ new_seasons: "none", season_choice: "future" });
+  });
+
+  it("update_title keeps empty strings and empty lists", async () => {
     mockFetch.mockResolvedValueOnce(
-      mockJson({ title: SHOW, changes: { dry_run: true }, rename_suggested: true }),
+      mockJson({ title: SHOW, changes: { dry_run: false }, rename_suggested: true }),
     );
     const res = await tools.get("update_title")!({
       id: 2,
       episode_group_id: "",
       tags: [],
-      pack_window: 3,
-      season_choice: "latest",
-      dry_run: true,
+      pick_rules_id: 3,
+      library_folder_id: 4,
     });
     const call = callAt(mockFetch);
-    expect(call.url).toBe(`${BASE}/titles/2?dry_run=1`);
+    expect(call.url).toBe(`${BASE}/titles/2`);
     expect(call.body).toEqual({
       episode_group_id: "",
       tags: [],
-      pack_window: 3,
-      season_choice: "latest",
+      pick_rules_id: 3,
+      library_folder_id: 4,
     });
     expect(payload(res).rename_suggested).toBe(true);
-
-    mockFetch.mockResolvedValueOnce(mockJson({ title: MOVIE, changes: {} }));
-    await tools.get("update_title")!({ id: 1, pick_rules_id: 3, dry_run: false });
-    expect(callAt(mockFetch, 1).url).toBe(`${BASE}/titles/1`);
   });
 
   it("delete_title defaults to the preview with files kept", async () => {
@@ -537,24 +521,16 @@ describe("title tools", () => {
     const call = callAt(mockFetch);
     expect(call.url).toBe(`${BASE}/titles/1/delete`);
     expect(call.method).toBe("POST");
-    expect(call.body).toEqual({ apply: false, delete_files: false, never_add: false });
+    expect(call.body).toEqual({ apply: false, delete_files: false });
     expect(payload(res)).toEqual(plan);
   });
 
   it("delete_title applies only when asked and passes the scope", async () => {
     mockFetch.mockResolvedValue(mockJson({ applied: true }));
-    await tools.get("delete_title")!({
-      id: 2,
-      apply: true,
-      delete_files: true,
-      acknowledge_protection: true,
-      season: 0,
-    });
+    await tools.get("delete_title")!({ id: 2, apply: true, delete_files: true, season: 0 });
     expect(callAt(mockFetch, 0).body).toEqual({
       apply: true,
       delete_files: true,
-      never_add: false,
-      acknowledge_protection: true,
       season: 0,
     });
 
@@ -562,22 +538,24 @@ describe("title tools", () => {
     expect(callAt(mockFetch, 1).body).toEqual({
       apply: false,
       delete_files: false,
-      never_add: false,
       episode_ids: [5, 6],
     });
 
-    await tools.get("delete_title")!({ id: 3, album_id: 8, never_add: false });
-    expect(callAt(mockFetch, 2).body.album_id).toBe(8);
-
-    await tools.get("delete_title")!({ id: 3, track_ids: [1, 2, 3] });
-    expect(callAt(mockFetch, 3).body.track_ids).toEqual([1, 2, 3]);
-
-    await tools.get("delete_title")!({ id: 1, file_id: 7, never_add: true });
-    expect(callAt(mockFetch, 4).body).toEqual({
+    await tools.get("delete_title")!({ id: 1, file_id: 7 });
+    expect(callAt(mockFetch, 2).body).toEqual({
       apply: false,
       delete_files: false,
-      never_add: true,
       file_id: 7,
+    });
+
+    await tools.get("delete_title")!({ id: 3, album_id: 8 });
+    expect(callAt(mockFetch, 3).body).toEqual({ apply: false, delete_files: false, album_id: 8 });
+
+    await tools.get("delete_title")!({ id: 3, apply: true, never_add: true });
+    expect(callAt(mockFetch, 4).body).toEqual({
+      apply: true,
+      delete_files: false,
+      never_add: true,
     });
   });
 
@@ -656,38 +634,31 @@ describe("title tools", () => {
       label: "4K",
       pick_rules_id: 3,
       library_folder_id: 2,
-      keep_up_to_date: true,
-      edition: "IMAX",
-      audio_languages: ["en"],
-      four_k: true,
     });
     const call = callAt(mockFetch);
     expect(call.url).toBe(`${BASE}/titles/1/versions`);
     expect(call.method).toBe("POST");
-    expect(call.body).toEqual({
-      label: "4K",
-      pick_rules_id: 3,
-      library_folder_id: 2,
-      keep_up_to_date: true,
-      edition: "IMAX",
-      audio_languages: ["en"],
-      four_k: true,
-    });
+    expect(call.body).toEqual({ label: "4K", pick_rules_id: 3, library_folder_id: 2 });
     expect(payload(res).id).toBe(12);
+
+    mockFetch.mockResolvedValueOnce(mockJson({ id: 13, label: "HD", main: false }, 201));
+    await tools.get("add_version")!({ id: 1, label: "HD" });
+    expect(callAt(mockFetch, 1).body).toEqual({ label: "HD" });
   });
 
   it("update_version is partial and addresses the Version", async () => {
-    mockFetch.mockResolvedValueOnce(mockJson({ id: 11, label: "UHD" }));
+    mockFetch.mockResolvedValueOnce(mockJson({ id: 11, label: "4K" }));
     await tools.get("update_version")!({
       id: 1,
       version_id: 11,
-      label: "UHD",
+      pick_rules_id: 4,
+      edition: "",
       audio_languages: [],
     });
     const call = callAt(mockFetch);
     expect(call.url).toBe(`${BASE}/titles/1/versions/11`);
     expect(call.method).toBe("PUT");
-    expect(call.body).toEqual({ label: "UHD", audio_languages: [] });
+    expect(call.body).toEqual({ pick_rules_id: 4, edition: "", audio_languages: [] });
   });
 
   it("remove_version deletes the Version and answers success on 204", async () => {
@@ -835,15 +806,12 @@ describe("title tools", () => {
     expect(parse("get_title", { id: 0 })).toBe(false);
     expect(parse("get_title", { id: "1" })).toBe(false);
     expect(parse("list_titles", { kind: "album" })).toBe(false);
-    expect(parse("list_titles", { q: "x".repeat(257) })).toBe(false);
-    expect(parse("lookup_show", { term: "x", source: "../x" })).toBe(false);
     expect(parse("delete_title", { id: 1, episode_ids: [] })).toBe(false);
-    expect(parse("delete_title", { id: 1, season: -1 })).toBe(false);
-    expect(parse("update_title", { id: 1, gate_delay_days: 366 })).toBe(false);
-    expect(parse("update_title", { id: 1, pack_window: 11 })).toBe(false);
-    expect(parse("update_title", { id: 1, release_gate: "soon" })).toBe(false);
-    expect(parse("add_artist", { external_id: "mbid:x", album_types: ["lp"] })).toBe(false);
-    expect(parse("add_version", { id: 1, label: "" })).toBe(false);
+    expect(parse("delete_title", { id: 1, episode_ids: [5, 6] })).toBe(true);
+    expect(parse("update_title", { id: 1, tags: "a" })).toBe(false);
+    expect(parse("add_show", { external_id: "tmdb:1", seasons: "some" })).toBe(false);
+    expect(parse("add_artist", { external_id: "mbid:x", albums: "lp" })).toBe(false);
+    expect(parse("add_movie", { library_folder_id: 1 })).toBe(false);
     expect(parse("move_title", { id: 1 })).toBe(false);
     expect(parse("get_title_points", { id: 1 })).toBe(false);
   });

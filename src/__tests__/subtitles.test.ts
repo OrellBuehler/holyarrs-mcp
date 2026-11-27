@@ -86,15 +86,6 @@ describe("subtitle tools", () => {
     });
   });
 
-  it("list_title_subtitles can return the raw payload", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockJson({ wishes: [], files: [{ file_id: 7, subtitles: [SUBTITLE] }] }),
-    );
-    const body = payload(await tools.get("list_title_subtitles")!({ id: 5, detailed: true }));
-    expect(body.files[0].subtitles[0].score_parts).toHaveLength(1);
-    expect(body.files[0].subtitles[0].ID).toBe(41);
-  });
-
   it("list_title_subtitles surfaces the music refusal", async () => {
     mockFetch.mockResolvedValueOnce(mockError(409, '{"error":"music has no subtitles"}'));
     const res = await tools.get("list_title_subtitles")!({ id: 5 });
@@ -128,16 +119,10 @@ describe("subtitle tools", () => {
       }),
     );
     const body = payload(
-      await tools.get("list_missing_subtitles")!({
-        language: "de",
-        kind: "episode",
-        title_id: 5,
-        limit: 20,
-        offset: 40,
-      }),
+      await tools.get("list_missing_subtitles")!({ title_id: 5, limit: 20, offset: 40 }),
     );
     expect(callAt(mockFetch).url).toBe(
-      `${BASE}/api/v1/subtitles/missing?language=de&kind=episode&title=5&limit=20&offset=40`,
+      `${BASE}/api/v1/subtitles/missing?title=5&limit=20&offset=40`,
     );
     expect(body.total).toBe(41);
     expect(body.titles).toBeUndefined();
@@ -145,22 +130,13 @@ describe("subtitle tools", () => {
     expect(body.missing[0].extra).toBeUndefined();
   });
 
-  it("list_missing_subtitles detailed keeps the per-title counts", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockJson({ missing: [], total: 0, titles: [{ id: 5, name: "Severance", count: 12 }] }),
-    );
-    const body = payload(await tools.get("list_missing_subtitles")!({ detailed: true }));
-    expect(callAt(mockFetch).url).toBe(`${BASE}/api/v1/subtitles/missing`);
-    expect(body.titles).toHaveLength(1);
-  });
-
-  it("search_subtitles posts the title, episode and file ids", async () => {
+  it("search_subtitles posts the title or file id", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({ queued: 1, file_ids: [7], job_ids: [100] }));
-    const res = await tools.get("search_subtitles")!({ title_id: 5, item_id: 9 });
+    const res = await tools.get("search_subtitles")!({ title_id: 5 });
     const call = callAt(mockFetch);
     expect(call.method).toBe("POST");
     expect(call.url).toBe(`${BASE}/api/v1/subtitles/search`);
-    expect(call.body).toEqual({ title_id: 5, item_id: 9 });
+    expect(call.body).toEqual({ title_id: 5 });
     expect(payload(res).queued).toBe(1);
 
     mockFetch.mockResolvedValueOnce(mockJson({ queued: 1, file_ids: [7], job_ids: [] }));
@@ -169,19 +145,19 @@ describe("subtitle tools", () => {
   });
 
   it("search_subtitles needs a title or a file", async () => {
-    const res = await tools.get("search_subtitles")!({ item_id: 9 });
+    const res = await tools.get("search_subtitles")!({});
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("title_id or file_id");
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("search_missing_subtitles posts only the given filters", async () => {
+  it("search_missing_subtitles posts only the given filter", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({ queued: 2, file_ids: [1, 2], job_ids: [] }));
-    await tools.get("search_missing_subtitles")!({ kind: "movie", language: "fr", title_id: 5 });
+    await tools.get("search_missing_subtitles")!({ title_id: 5 });
     const call = callAt(mockFetch);
     expect(call.method).toBe("POST");
     expect(call.url).toBe(`${BASE}/api/v1/subtitles/missing/search`);
-    expect(call.body).toEqual({ kind: "movie", language: "fr", title_id: 5 });
+    expect(call.body).toEqual({ title_id: 5 });
 
     mockFetch.mockResolvedValueOnce(mockJson({ queued: 0, file_ids: [], job_ids: [] }));
     await tools.get("search_missing_subtitles")!({});
@@ -196,7 +172,7 @@ describe("subtitle tools", () => {
     );
     const languages = [
       { language: "en", hearing_impaired: "either", forced: false },
-      { language: "de", translate_from: "en" },
+      { language: "de", forced: true },
     ];
     const res = await tools.get("set_subtitle_wish")!({ id: 5, languages });
     const call = callAt(mockFetch);
@@ -206,16 +182,10 @@ describe("subtitle tools", () => {
     expect(payload(res).wishes[0]).toEqual({ id: 8, title_id: 5, languages: [{ language: "en" }] });
   });
 
-  it("set_subtitle_wish targets one episode or Version and accepts an empty wish", async () => {
+  it("set_subtitle_wish accepts an empty wish", async () => {
     mockFetch.mockResolvedValue(mockJson({ wishes: [] }));
-    await tools.get("set_subtitle_wish")!({ id: 5, languages: [], item_id: 9 });
-    expect(callAt(mockFetch, 0).body).toEqual({ languages: [], item_id: 9 });
-    await tools.get("set_subtitle_wish")!({
-      id: 5,
-      languages: [{ language: "it" }],
-      version_id: 2,
-    });
-    expect(callAt(mockFetch, 1).body).toEqual({ languages: [{ language: "it" }], version_id: 2 });
+    await tools.get("set_subtitle_wish")!({ id: 5, languages: [] });
+    expect(callAt(mockFetch, 0).body).toEqual({ languages: [] });
   });
 
   it("set_subtitle_wish inherit sends no languages", async () => {
@@ -223,10 +193,9 @@ describe("subtitle tools", () => {
     await tools.get("set_subtitle_wish")!({
       id: 5,
       inherit: true,
-      item_id: 9,
       languages: [{ language: "en" }],
     });
-    expect(callAt(mockFetch).body).toEqual({ inherit: true, item_id: 9 });
+    expect(callAt(mockFetch).body).toEqual({ inherit: true });
   });
 
   it("set_subtitle_wish refuses to guess when neither languages nor inherit is given", async () => {
@@ -265,19 +234,14 @@ describe("subtitle tools", () => {
     expect(body.id).toBe(55);
     expect(body.sync.from_subtitle_id).toBe(41);
     expect(body.ID).toBeUndefined();
-
-    mockFetch.mockResolvedValueOnce(mockJson({ ...SUBTITLE, ID: 56 }));
-    await tools.get("sync_subtitle")!({ id: 55, from_fps: 25, to_fps: 23.976 });
-    expect(callAt(mockFetch, 1).body).toEqual({ from_fps: 25, to_fps: 23.976 });
   });
 
-  it("sync_subtitle limits the offset and frame rates like the server", () => {
+  it("sync_subtitle limits the offset like the server", () => {
     const schema = z.object(schemas.get("sync_subtitle") as z.ZodRawShape);
     expect(schema.safeParse({ id: 1, offset_ms: -600000 }).success).toBe(true);
     expect(schema.safeParse({ id: 1, offset_ms: 600001 }).success).toBe(false);
     expect(schema.safeParse({ id: 1, offset_ms: 1.5 }).success).toBe(false);
-    expect(schema.safeParse({ id: 1, from_fps: 0, to_fps: 24 }).success).toBe(false);
-    expect(schema.safeParse({ id: 1, from_fps: 25, to_fps: 121 }).success).toBe(false);
+    expect(schema.safeParse({ id: 1 }).success).toBe(false);
   });
 
   it("sync_subtitle surfaces a refusal for a file that was already there", async () => {
@@ -293,26 +257,20 @@ describe("subtitle tools", () => {
     expect(res.content[0].text).toContain("left alone");
   });
 
-  it("turn_down_subtitle posts the reason and is marked destructive", async () => {
+  it("turn_down_subtitle posts an empty body and is marked destructive", async () => {
     mockFetch.mockResolvedValueOnce({
       ...mockJson({}),
       status: 204,
       text: () => Promise.resolve(""),
     });
-    const res = await tools.get("turn_down_subtitle")!({ id: 41, reason: "wrong film" });
+    const res = await tools.get("turn_down_subtitle")!({ id: 41 });
     const call = callAt(mockFetch);
     expect(call.method).toBe("POST");
     expect(call.url).toBe(`${BASE}/api/v1/subtitles/41/turn-down`);
-    expect(call.body).toEqual({ reason: "wrong film" });
+    expect(call.body).toEqual({});
     expect(payload(res)).toEqual({ success: true });
     expect(annotations.get("turn_down_subtitle")).toMatchObject({ destructiveHint: true });
-    expect(descriptions.get("turn_down_subtitle")).toContain("not deleted");
-  });
-
-  it("turn_down_subtitle still sends a body without a reason, the server needs one", async () => {
-    mockFetch.mockResolvedValueOnce(mockJson({}));
-    await tools.get("turn_down_subtitle")!({ id: 41 });
-    expect(callAt(mockFetch).body).toEqual({});
+    expect(descriptions.get("turn_down_subtitle")).toContain("holding folder");
   });
 
   it("list_subtitle_languages returns the languages as they come", async () => {

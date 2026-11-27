@@ -53,24 +53,7 @@ const downloadKeys = [
   "source_name",
   "hash",
   "category",
-  "outside",
-  "client_item",
   "slot_state",
-];
-
-const recordKeys = [
-  "id",
-  "downloader_id",
-  "release_id",
-  "slot_ids",
-  "external_id",
-  "state",
-  "state_reason",
-  "progress",
-  "confirmed_edition",
-  "started_at",
-  "finished_at",
-  "updated_at",
 ];
 
 const importKeys = ["id", "download_id", "from_path", "kind", "mode", "state", "created_at"];
@@ -111,7 +94,7 @@ const guessKeys = [
   "reason",
 ];
 
-const viewNoise = ["outside_rest", "revs", "boot"];
+const viewNoise = ["outside_rest", "revs", "boot", "next_cursor"];
 
 function snakeKeys(item: Record<string, unknown>) {
   return Object.fromEntries(
@@ -127,10 +110,6 @@ function snakeKeys(item: Record<string, unknown>) {
 
 function summarizeDownload(d: Record<string, unknown>) {
   return pick(d, downloadKeys);
-}
-
-function summarizeRecord(d: Record<string, unknown>) {
-  return pick(snakeKeys(d), recordKeys);
 }
 
 function summarizeImport(raw: Record<string, unknown>) {
@@ -161,14 +140,14 @@ function summarizeScanFile(f: Record<string, unknown>) {
   return pruneUndefined({ ...pick(f, scanFileKeys), guess: pick(f.guess, guessKeys) });
 }
 
-function shapeView(data: unknown, includeOutside?: boolean, detailed?: boolean) {
+function shapeView(data: unknown, detailed?: boolean) {
   if (!data || typeof data !== "object") return data;
   const all = data as Record<string, unknown>;
   const base = detailed
     ? all
     : Object.fromEntries(Object.entries(all).filter(([k]) => !viewNoise.includes(k)));
   const rows = Array.isArray(base.downloads) ? (base.downloads as Record<string, unknown>[]) : [];
-  const kept = includeOutside ? rows : rows.filter((r) => !r.outside && !r.client_item);
+  const kept = rows.filter((r) => !r.outside && !r.client_item);
   return summarizeIn({ ...base, downloads: kept }, "downloads", summarizeDownload, detailed);
 }
 
@@ -184,90 +163,30 @@ function shapeScan(data: unknown, limit: number, detailed?: boolean) {
   };
 }
 
-const pageSize = (max: number) => z.number().int().min(1).max(max);
+const ref = z.number();
 
-const downloadId = id.describe(
-  "HolyArrs download id from list_downloads (not a torrent hash; rows with outside true have none)",
-);
+const downloadId = id.describe("Download id from list_downloads");
 
 const importItem = z.object({
-  path: z
-    .string()
-    .min(1)
-    .describe("Absolute path of the file, inside a place import by hand may read"),
-  slot_id: id.optional().describe("Slot to fill (a movie Version, an episode or a track)"),
-  title_id: id.optional().describe("Instead of slot_id: the Library title the file is"),
-  version_id: id
-    .optional()
-    .describe("With title_id: the Version to fill (default: the main Version)"),
-  season: z.number().int().min(0).optional().describe("With title_id, for a show: the season"),
-  episode: z.number().int().min(0).optional().describe("With title_id, for a show: the episode"),
-  mode: z
-    .enum(["copy", "move"])
-    .optional()
-    .describe("copy (default; a hardlink on the same disk) or move (the original is removed)"),
-  replace: z
-    .boolean()
-    .optional()
-    .describe(
-      "Replace the file the Slot already has (default false; the old one goes to Recently deleted)",
-    ),
+  path: z.string().describe("Absolute path of the file"),
+  slot_id: ref.describe("Slot to fill (a movie Version, an episode or a track)"),
+  replace: z.boolean().optional().describe("Replace the Slot's existing file (default false)"),
 });
 
 export function registerDownloadTools(server: McpServer, client: HolyArrsClient) {
   server.tool(
     "list_downloads",
-    "List the Downloads screen: what HolyArrs sent to its Downloaders and where each stands. Summarized by default: id (use it with the other download tools), title (and version, album, covers for the episodes or tracks), name, phase (waiting, downloading, stalled, paused, failed, vanished, waiting_to_import, importing, needs_a_decision, import_refused, done), state, progress 0 to 1, speed and up_speed in bytes per second, eta in seconds, size in bytes, downloader, protocol, can_act (it can be removed or marked failed), can_import (a finished download waits for its import), text (what is going on in words, also a refusal or warning), replaced (a failed copy was already replaced) and clear_waiting. The answer also has totals (speeds), clients (each Downloader's health), outside_total and next_cursor. Torrents in the clients that HolyArrs did not send (outside rows, no id) are left out unless include_outside is true; the other download tools cannot act on them. Newest first. detailed returns the raw payload.",
+    "List the Downloads screen: what HolyArrs sent to its Downloaders and where each stands (phase, progress, speed, eta, text). The id works with the other download tools.",
     {
-      limit: pageSize(500)
-        .optional()
-        .describe("How many of HolyArrs' own downloads to return (1 to 500, default 100)"),
-      downloader_id: id.optional().describe("Only this Downloader's downloads"),
-      include_outside: z
-        .boolean()
-        .optional()
-        .describe("Also list torrents in the clients that HolyArrs did not send (default false)"),
-      outside_limit: pageSize(5000)
-        .optional()
-        .describe("With include_outside: how many outside rows per page (1 to 5000, default 200)"),
-      cursor: z
-        .string()
-        .regex(/^\d+$/)
-        .optional()
-        .describe(
-          "With include_outside: next_cursor of the previous answer for the next page of outside rows",
-        ),
-      detailed: z.boolean().optional().describe("Return the raw rows with every field"),
-    },
-    READ,
-    async ({ limit, downloader_id, include_outside, outside_limit, cursor, detailed }) => {
-      try {
-        const qs = buildQS({
-          limit,
-          client: downloader_id,
-          outside_limit: include_outside ? outside_limit : undefined,
-          cursor: include_outside ? cursor : undefined,
-        });
-        const data = await client.get(`/api/v1/downloads/view${qs}`);
-        return ok(shapeView(data, include_outside, detailed));
-      } catch (e) {
-        return err(e);
-      }
-    },
-  );
-
-  server.tool(
-    "list_download_records",
-    "List the newest Download records as HolyArrs stores them (not the Downloads screen; use list_downloads for what is going on). Removed and vanished downloads are left out. Summarized by default: id, downloader_id, release_id, slot_ids, external_id (the client's own id, usually a torrent hash), state (sent, queued, downloading, stalled, paused, finished, seeding, failed), state_reason, progress and the dates. detailed returns the raw records.",
-    {
-      limit: pageSize(500).optional().describe("How many records to return (1 to 500, default 50)"),
-      detailed: z.boolean().optional().describe("Return the raw records"),
+      limit: ref.optional().describe("How many downloads (default 100)"),
+      detailed: z.boolean().optional().describe("Raw rows (large)"),
     },
     READ,
     async ({ limit, detailed }) => {
       try {
-        const data = await client.get(`/api/v1/downloads${buildQS({ limit })}`);
-        return ok(summarizeIn(data, "downloads", summarizeRecord, detailed));
+        const qs = buildQS({ limit });
+        const data = await client.get(`/api/v1/downloads/view${qs}`);
+        return ok(shapeView(data, detailed));
       } catch (e) {
         return err(e);
       }
@@ -276,7 +195,7 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_download_clients",
-    "List each Downloader (download client) with what it says about itself right now: kind, protocol, whether HolyArrs can control it (controls, torrent_controls), and a status with paused, speed and up_speed in bytes per second, the speed limits, free space, connection and slow mode where the client reports them, or an error when it did not answer.",
+    "List each Downloader with its state: kind, protocol, whether HolyArrs can control it, paused, speeds, limits, free space or an error.",
     {},
     READ,
     async () => {
@@ -289,13 +208,16 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
   );
 
   server.tool(
-    "pause_download",
-    "Pause one active download in its Downloader. Fails with 409 when the download is not active, its Downloader is read-only or does not offer pausing. Undo with resume_download.",
-    { id: downloadId },
+    "control_download",
+    "Control one active download: pause, resume, top (first in the queue), recheck (re-hash files) or reannounce (ask trackers again); the last two are torrent-only. 409 when not active or the Downloader is read-only or lacks that control.",
+    {
+      id: downloadId,
+      action: z.enum(["pause", "resume", "top", "recheck", "reannounce"]).describe("What to do"),
+    },
     UPDATE,
-    async ({ id }) => {
+    async ({ id, action }) => {
       try {
-        return ok(await client.post(`/api/v1/downloads/${id}/pause`));
+        return ok(await client.post(`/api/v1/downloads/${id}/${action}`));
       } catch (e) {
         return err(e);
       }
@@ -303,83 +225,13 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
   );
 
   server.tool(
-    "resume_download",
-    "Resume one paused download in its Downloader. Fails with 409 when the download is not active, its Downloader is read-only or does not offer it.",
-    { id: downloadId },
+    "set_downloads_paused",
+    "Pause or resume everything in every Downloader HolyArrs may change (read-only ones are skipped).",
+    { paused: z.boolean().describe("true pauses, false resumes") },
     UPDATE,
-    async ({ id }) => {
+    async ({ paused }) => {
       try {
-        return ok(await client.post(`/api/v1/downloads/${id}/resume`));
-      } catch (e) {
-        return err(e);
-      }
-    },
-  );
-
-  server.tool(
-    "move_download_to_top",
-    "Move one active download to the top of its Downloader's queue so it goes first. Fails with 409 when the download is not active or its Downloader does not offer queue control.",
-    { id: downloadId },
-    UPDATE,
-    async ({ id }) => {
-      try {
-        return ok(await client.post(`/api/v1/downloads/${id}/top`));
-      } catch (e) {
-        return err(e);
-      }
-    },
-  );
-
-  server.tool(
-    "recheck_download",
-    "Torrents only: ask the client to check the torrent's data on disk again (it re-hashes the files; this can take a while and uses disk). Useful when a download sits at a wrong progress or reports errors. Fails with 409 for a usenet download or when the download is not active.",
-    { id: downloadId },
-    WRITE,
-    async ({ id }) => {
-      try {
-        return ok(await client.post(`/api/v1/downloads/${id}/recheck`));
-      } catch (e) {
-        return err(e);
-      }
-    },
-  );
-
-  server.tool(
-    "reannounce_download",
-    "Torrents only: ask the torrent's trackers again for peers. Useful for a stalled torrent with no seeds. Fails with 409 for a usenet download or when the download is not active.",
-    { id: downloadId },
-    WRITE,
-    async ({ id }) => {
-      try {
-        return ok(await client.post(`/api/v1/downloads/${id}/reannounce`));
-      } catch (e) {
-        return err(e);
-      }
-    },
-  );
-
-  server.tool(
-    "pause_all_downloads",
-    "Pause everything in every Downloader HolyArrs may change (read-only Downloaders are skipped). Returns each Downloader with whether it could be paused and any error. Undo with resume_all_downloads.",
-    {},
-    UPDATE,
-    async () => {
-      try {
-        return ok(await client.post("/api/v1/downloads/pause-all"));
-      } catch (e) {
-        return err(e);
-      }
-    },
-  );
-
-  server.tool(
-    "resume_all_downloads",
-    "Resume everything in every Downloader HolyArrs may change (read-only Downloaders are skipped). Returns each Downloader with whether it could be resumed and any error.",
-    {},
-    UPDATE,
-    async () => {
-      try {
-        return ok(await client.post("/api/v1/downloads/resume-all"));
+        return ok(await client.post(`/api/v1/downloads/${paused ? "pause-all" : "resume-all"}`));
       } catch (e) {
         return err(e);
       }
@@ -388,29 +240,19 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "remove_download",
-    "Remove a download by hand: an active one, or a finished or seeding one on a Downloader HolyArrs may change. It is taken out of the Downloader; its files are deleted only when delete_files is true (this tool sends false unless you say otherwise, because the server's own default comes from Settings > Downloaders and may be to delete). A finished download's files in or around a Library folder are kept even with delete_files, and the answer says so. turn_down also puts the release on the Turned down list, so it is not picked again. search_again only has an effect together with turn_down: HolyArrs then searches for another release; without it the Slots just go back to wanted. Removing an imported download never undoes the import (turn_down and search_again are ignored for it). Fails with 409 while HolyArrs is putting its files in the library, when the Downloader is read-only or when the download already ended.",
+    "Remove a download from its Downloader, active or finished. Files are deleted only when delete_files is true (this tool sends false, whatever the server setting). turn_down also puts the release on the Turned down list. Never undoes an import. 409 while it is being imported or when the Downloader is read-only.",
     {
       id: downloadId,
-      delete_files: z
-        .boolean()
-        .optional()
-        .describe("Also delete the downloaded files from the Downloader (default false)"),
-      turn_down: z
-        .boolean()
-        .optional()
-        .describe("Also put the release on the Turned down list (default false)"),
-      search_again: z
-        .boolean()
-        .optional()
-        .describe("With turn_down: search for another release right away (default false)"),
+      delete_files: z.boolean().optional().describe("Also delete the files (default false)"),
+      turn_down: z.boolean().optional().describe("Also turn the release down (default false)"),
     },
     DELETE,
-    async ({ id, delete_files, turn_down, search_again }) => {
+    async ({ id, delete_files, turn_down }) => {
       try {
         const body = {
           delete_files: delete_files ?? false,
           turn_down: turn_down ?? false,
-          search_again: search_again ?? false,
+          search_again: false,
         };
         return ok(await client.post(`/api/v1/downloads/${id}/remove`, body));
       } catch (e) {
@@ -421,7 +263,7 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "mark_download_failed",
-    "Fail an active download by hand, as if it had failed on its own, with your name as the reason. This cannot be undone: the release is turned down (never picked again for those Slots), the Slots are marked failed and HolyArrs searches for the next release at once (they go to Needs a decision when nothing else passes), and when the Downloader setting remove_failed is on, which is the default, the download is removed from the Downloader and its downloaded files are deleted. Use it for a download that is dead, fake or wrong. To take a download away without condemning its release use remove_download instead. Fails with 409 when the download is not active any more.",
+    "Fail an active download by hand. This cannot be undone: the release is turned down for its Slots, HolyArrs searches for the next release at once, and with the remove_failed setting on (the default) the download and its files are deleted. remove_download leaves the release alone.",
     { id: downloadId },
     DESTRUCTIVE,
     async ({ id }) => {
@@ -435,7 +277,7 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "import_download",
-    "Ask HolyArrs to import a finished download again when its import has not happened or failed (can_import is true, phase waiting_to_import in list_downloads). It reads the download's files again and places them in the library. Fails with 409 when the download does not wait for an import. Returns { success: true } at once; the import runs in the background, so check list_downloads or list_needs_decision afterwards.",
+    "Import a finished download again when its import has not happened or failed (can_import true). Runs in the background; check list_downloads afterwards.",
     { id: downloadId },
     WRITE,
     async ({ id }) => {
@@ -449,10 +291,10 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_imports",
-    "List the newest imports (HolyArrs placing downloaded or hand-picked files into the library). Summarized by default: id, download_id, from_path, kind, mode (auto, dry_run or by_hand), state, created_at, files (planned files), outcomes (a count per outcome such as placed, refused or failed) and the first errors. detailed returns the raw records with the plan and result of every file.",
+    "List the newest imports (files placed into the library): download_id, from_path, state, files, outcomes and the first errors. detailed gives the result of every file.",
     {
-      limit: pageSize(500).optional().describe("How many imports to return (1 to 500, default 20)"),
-      detailed: z.boolean().optional().describe("Return the raw records with plan and result"),
+      limit: ref.optional().describe("How many imports (default 20)"),
+      detailed: z.boolean().optional().describe("Raw records (large)"),
     },
     READ,
     async ({ limit, detailed }) => {
@@ -467,8 +309,8 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_download_matches",
-    "List the Confirm match list: torrents in the Downloaders that HolyArrs did not send and could not match to a Library title for sure. Each has an id (use it with answer_download_match), the torrent name, covers and candidates (id like 'tmdb:603', kind, name, year, score 0 to 100). The answer also has counts per state (linked, unsure, not_media, skipped) and pending (torrents still waiting to be matched). Summarized by default; detailed returns the raw payload with posters.",
-    { detailed: z.boolean().optional().describe("Return the raw matches") },
+    "List the Confirm match list: torrents HolyArrs did not send and could not match to a Library title for sure, with candidates and scores. Answer with answer_download_match.",
+    { detailed: z.boolean().optional().describe("Raw matches with posters (large)") },
     READ,
     async ({ detailed }) => {
       try {
@@ -482,29 +324,22 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "answer_download_match",
-    "Answer one Confirm match entry with exactly one of: candidate (an id from its candidates, e.g. 'tmdb:603'; the title is added to the Library without searching and without keeping up to date when it is missing, and the torrent is linked to it by info hash), not_media (the torrent is not a movie or show), or skip (leave it). Nothing is downloaded or deleted. Fails with 400 when the candidate is not in the entry's list and with 409 when no Library folder is set for the added title. Returns the entry.",
+    "Answer one Confirm match entry. A candidate id adds the title to the Library (not searched, not kept up to date) and links the torrent to it. Nothing is downloaded or deleted.",
     {
       id: id.describe("Match id from list_download_matches"),
-      candidate: z
+      answer: z
         .string()
-        .min(1)
-        .optional()
-        .describe("Candidate id from the entry, e.g. 'tmdb:603' or 'tvmaze:82'"),
-      not_media: z.boolean().optional().describe("Mark the torrent as not media (send true)"),
-      skip: z.boolean().optional().describe("Skip the torrent (send true)"),
+        .describe("A candidate id from the entry (e.g. tmdb:603), not_media or skip"),
     },
     WRITE,
-    async ({ id, candidate, not_media, skip }) => {
+    async ({ id, answer }) => {
       try {
-        const answers = [candidate !== undefined, not_media === true, skip === true];
-        if (answers.filter(Boolean).length !== 1) {
-          return err("send exactly one of candidate, not_media or skip");
-        }
-        const body = pruneUndefined({
-          candidate,
-          not_media: not_media === true ? true : undefined,
-          skip: skip === true ? true : undefined,
-        });
+        const body =
+          answer === "not_media"
+            ? { not_media: true }
+            : answer === "skip"
+              ? { skip: true }
+              : { candidate: answer };
         return ok(await client.post(`/api/v1/downloads/matches/${id}/pick`, body));
       } catch (e) {
         return err(e);
@@ -514,7 +349,7 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "run_download_matching",
-    "Match now: make every unmatched torrent in the Downloaders due for matching again, failed lookups included. The matching runs in the background; read the result with list_download_matches. Returns ok and how many torrents were checked.",
+    "Make every unmatched torrent due for matching again, failed lookups included. Runs in the background; read the result with list_download_matches.",
     {},
     WRITE,
     async () => {
@@ -528,21 +363,16 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "confirm_download_edition",
-    "Record the edition of a finished movie download (for example 'Director's Cut') after you checked that its files really are that edition, so the import can go on when it stopped on an unsettled edition. Only for a movie download that is finished or seeding. confirm must be true, which means you checked. With retry true the waiting import is retried at once (returns job_id). Returns download_id, edition and confirmed.",
+    "Record the edition (such as Director's Cut) of a finished movie download after you checked its files really are that edition, so an import stopped on it can go on. confirm must be true.",
     {
       id: downloadId,
-      edition: z
-        .string()
-        .min(1)
-        .max(40)
-        .describe("Plain edition label of at most 40 characters, without { or }"),
-      confirm: z.boolean().describe("true once you checked the download is this edition"),
-      retry: z.boolean().optional().describe("Also retry the waiting import now (default false)"),
+      edition: z.string().min(1).describe("Edition label"),
+      confirm: z.boolean().describe("true once you checked the edition"),
     },
     UPDATE,
-    async ({ id, edition, confirm, retry }) => {
+    async ({ id, edition, confirm }) => {
       try {
-        const body = pruneUndefined({ edition, confirm, retry });
+        const body = { edition, confirm };
         return ok(await client.put(`/api/v1/downloads/${id}/edition`, body));
       } catch (e) {
         return err(e);
@@ -552,7 +382,7 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "clear_waiting_downloads",
-    "Try now to clear every imported usenet download that still waits to be cleared from its Downloader (the job and, inside a path pair or the save folder, its files; never in or around a Library folder), instead of at the next scheduled retry. Only usenet Downloaders with Clear finished jobs on are affected, and only downloads whose import is done. Returns { left: n }, how many still wait.",
+    "Try now to clear imported usenet downloads still waiting to be cleared from their Downloader, instead of at the next retry. Returns { left: n }, how many still wait.",
     {},
     DELETE,
     async () => {
@@ -566,21 +396,16 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "scan_manual_import",
-    "Scan a folder (or one file) for video and music files to import by hand, with HolyArrs's guess of which movie, episode or track each one is. Read only: nothing is imported. The path must be inside a place import by hand may read (the Library folders, the Downloaders' folders and the extra import folders) or the answer is 400. Summarized by default: path, name, size, kind, quality, in_library (already a Library file), note and a guess (title_id, title_name, version_id, season, episode, slot_id, has_file, confidence, detail; for music the album and track), at most limit files; total says how many were found, and more is true when the folder held more than the server lists. Pass the guesses to import_files_by_hand. detailed returns the raw scan.",
+    "Scan a folder or file for video and music files to import by hand, guessing the movie, episode or track (guess.slot_id). Read only; the path must be in a Library, Downloader or import folder.",
     {
-      path: z.string().min(1).describe("Absolute path of the folder or file to scan"),
-      limit: pageSize(2000)
-        .optional()
-        .describe(
-          "How many files to show (1 to 2000, default 200); scan a subfolder to see others",
-        ),
-      detailed: z.boolean().optional().describe("Return the raw scan of every file"),
+      path: z.string().describe("Absolute path of a folder or file"),
+      detailed: z.boolean().optional().describe("Raw scan (large)"),
     },
     READ,
-    async ({ path, limit, detailed }) => {
+    async ({ path, detailed }) => {
       try {
         const data = await client.post("/api/v1/manual-import/scan", { path });
-        return ok(shapeScan(data, limit ?? 200, detailed));
+        return ok(shapeScan(data, 200, detailed));
       } catch (e) {
         return err(e);
       }
@@ -589,10 +414,8 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "import_files_by_hand",
-    "Import files you chose into their Slots (1 to 500 per call). Each item names a file and either its slot_id or the title_id (with season and episode for a show, and optionally version_id); take them from scan_manual_import. The file is named by the naming settings and recorded. mode copy (the default) leaves the original in place (a hardlink on the same disk); mode move removes the original once the Library copy is in place. A Slot that already has a file refuses unless replace is true, which moves the old file to the Recently deleted holding folder. Each file gets its own result (placed, refused or failed, with the target or the reason) and the others still go; placed counts the successes. Only movies, episodes and tracks; a file outside the allowed places or already in the Library is refused.",
-    {
-      items: z.array(importItem).min(1).max(500).describe("The files to import"),
-    },
+    "Import chosen files into their Slots (1 to 500), from scan_manual_import. A Slot that already has a file refuses unless replace is true (the old file goes to Recently deleted). Each file gets its own result; the others still go.",
+    { items: z.array(importItem).min(1).max(500).describe("The files to import") },
     WRITE,
     async ({ items }) => {
       try {

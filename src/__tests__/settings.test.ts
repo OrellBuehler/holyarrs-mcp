@@ -34,23 +34,26 @@ describe("settings tools", () => {
     vi.restoreAllMocks();
   });
 
-  it("generates one get and one update tool per section, plus status and the naming preview", () => {
-    for (const [name] of sections) {
-      expect(tools.has(`get_${name}_settings`), name).toBe(true);
-      expect(tools.has(`update_${name}_settings`), name).toBe(true);
-      expect(annotations.get(`get_${name}_settings`)).toEqual({ readOnlyHint: true });
-      expect(annotations.get(`update_${name}_settings`)).toEqual({
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-      });
-    }
-    expect(tools.has("get_settings_status")).toBe(true);
-    expect(tools.has("preview_naming")).toBe(true);
-    expect(tools.size).toBe(sections.length * 2 + 2);
+  it("has four tools: get_settings, update_settings, the status and the naming preview", () => {
+    expect([...tools.keys()].sort()).toEqual([
+      "get_settings",
+      "get_settings_status",
+      "preview_naming",
+      "update_settings",
+    ]);
+    expect(annotations.get("get_settings")).toEqual({ readOnlyHint: true });
+    expect(annotations.get("update_settings")).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+    });
   });
 
-  it("leaves out the sections that hold keys, tokens or switches the owner controls", () => {
+  it("only offers the twelve sections, leaving out the ones that hold keys, tokens or switches", () => {
+    const shape = z.object(schemas.get("get_settings") as z.ZodRawShape);
+    for (const [name] of sections) {
+      expect(shape.safeParse({ section: name }).success, name).toBe(true);
+    }
     for (const name of [
       "ai",
       "metadata",
@@ -66,15 +69,16 @@ describe("settings tools", () => {
       "import_folders",
       "translator",
       "ui",
+      "../x",
+      "naming/example",
     ]) {
-      expect(tools.has(`get_${name}_settings`), name).toBe(false);
-      expect(tools.has(`update_${name}_settings`), name).toBe(false);
+      expect(shape.safeParse({ section: name }).success, name).toBe(false);
     }
   });
 
-  it.each(sections)("get_%s_settings reads /settings/%s", async (name, path) => {
+  it.each(sections)("get_settings reads /settings/%s", async (name, path) => {
     mockFetch.mockResolvedValueOnce(mockJson({ some: "value" }));
-    const res = await tools.get(`get_${name}_settings`)!({});
+    const res = await tools.get("get_settings")!({ section: name });
     const call = callAt(mockFetch);
     expect(call.method).toBe("GET");
     expect(call.url).toBe(`${BASE}/${path}`);
@@ -82,10 +86,11 @@ describe("settings tools", () => {
   });
 
   it.each(partial)(
-    "update_%s_settings sends the given fields in one PUT without reading first",
+    "update_settings %s sends the given fields in one PUT without reading first",
     async (name, path) => {
       mockFetch.mockResolvedValueOnce(mockJson({ saved: true }));
-      const res = await tools.get(`update_${name}_settings`)!({
+      const res = await tools.get("update_settings")!({
+        section: name,
         settings: { some_field: 5, flag: false, list: ["a"], nested: { x: 1 } },
       });
       expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -97,23 +102,28 @@ describe("settings tools", () => {
     },
   );
 
-  it("update_title_defaults_settings sends only the nested fields given", async () => {
+  it("update_settings title_defaults sends only the nested fields given", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({}));
-    await tools.get("update_title_defaults_settings")!({
+    await tools.get("update_settings")!({
+      section: "title_defaults",
       settings: { movie: { pick_rules_id: 2 } },
     });
     expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(callAt(mockFetch).url).toBe(`${BASE}/title-defaults`);
     expect(callAt(mockFetch).body).toEqual({ movie: { pick_rules_id: 2 } });
   });
 
-  it("update_subtitle_settings passes a clean map through whole", async () => {
+  it("update_settings subtitle passes a clean map through whole", async () => {
     mockFetch.mockResolvedValueOnce(mockJson({}));
     const clean = { "*": { ads: true }, de: { hi: true, caps: false } };
-    await tools.get("update_subtitle_settings")!({ settings: { languages: ["de"], clean } });
+    await tools.get("update_settings")!({
+      section: "subtitle",
+      settings: { languages: ["de"], clean },
+    });
     expect(callAt(mockFetch).body).toEqual({ languages: ["de"], clean });
   });
 
-  it("update_naming_settings returns the server's envelope", async () => {
+  it("update_settings naming returns the server's envelope", async () => {
     mockFetch.mockResolvedValueOnce(
       mockJson({
         naming: { file_pattern: "{title}" },
@@ -121,7 +131,8 @@ describe("settings tools", () => {
         example: "Dune.mkv",
       }),
     );
-    const res = await tools.get("update_naming_settings")!({
+    const res = await tools.get("update_settings")!({
+      section: "naming",
       settings: { file_pattern: "{title}" },
     });
     expect(callAt(mockFetch).body).toEqual({ file_pattern: "{title}" });
@@ -129,7 +140,7 @@ describe("settings tools", () => {
   });
 
   describe("sections the server replaces", () => {
-    it("update_release_gate_settings reads, merges the given fields and puts the whole section", async () => {
+    it("release_gate reads, merges the given fields and puts the whole section", async () => {
       mockFetch
         .mockResolvedValueOnce(
           mockJson({
@@ -139,7 +150,10 @@ describe("settings tools", () => {
           }),
         )
         .mockResolvedValueOnce(mockJson({}));
-      await tools.get("update_release_gate_settings")!({ settings: { gate_delay_days: 7 } });
+      await tools.get("update_settings")!({
+        section: "release_gate",
+        settings: { gate_delay_days: 7 },
+      });
       expect(callAt(mockFetch, 0).method).toBe("GET");
       expect(callAt(mockFetch, 0).url).toBe(`${BASE}/release-gate`);
       const put = callAt(mockFetch, 1);
@@ -152,7 +166,7 @@ describe("settings tools", () => {
       });
     });
 
-    it("update_release_gate_settings lets a false flag win over the stored true", async () => {
+    it("release_gate lets a false flag win over the stored true", async () => {
       mockFetch
         .mockResolvedValueOnce(
           mockJson({
@@ -162,14 +176,15 @@ describe("settings tools", () => {
           }),
         )
         .mockResolvedValueOnce(mockJson({}));
-      await tools.get("update_release_gate_settings")!({
+      await tools.get("update_settings")!({
+        section: "release_gate",
         settings: { bulk_search_respects_gate: false },
       });
       expect(callAt(mockFetch, 1).body.bulk_search_respects_gate).toBe(false);
       expect(callAt(mockFetch, 1).body.release_gate).toBe("released");
     });
 
-    it("update_downloader_settings keeps every stored field and drops the read-only downloads_sync", async () => {
+    it("downloader keeps every stored field and drops the read-only downloads_sync", async () => {
       const current = {
         stalled_after_hours: 6,
         stalled_act_hours: 24,
@@ -189,7 +204,8 @@ describe("settings tools", () => {
         crawl_hours: 0,
       };
       mockFetch.mockResolvedValueOnce(mockJson(current)).mockResolvedValueOnce(mockJson(current));
-      await tools.get("update_downloader_settings")!({
+      await tools.get("update_settings")!({
+        section: "downloader",
         settings: { stalled_after_hours: 12, downloads_sync: "off" },
       });
       const { downloads_sync, ...rest } = current;
@@ -198,7 +214,7 @@ describe("settings tools", () => {
       expect(callAt(mockFetch, 1).body).toEqual({ ...rest, stalled_after_hours: 12 });
     });
 
-    it("update_health_settings drops the read-only update_check_default", async () => {
+    it("health drops the read-only update_check_default", async () => {
       const current = {
         every_minutes: 5,
         flap_guard: 2,
@@ -210,8 +226,9 @@ describe("settings tools", () => {
         update_check_default: "https://api.github.com/repos/HolyArrs/HolyArrs/releases/latest",
       };
       mockFetch.mockResolvedValueOnce(mockJson(current)).mockResolvedValueOnce(mockJson(current));
-      await tools.get("update_health_settings")!({ settings: { low_space_mb: 4096 } });
+      await tools.get("update_settings")!({ section: "health", settings: { low_space_mb: 4096 } });
       const body = callAt(mockFetch, 1).body;
+      expect(callAt(mockFetch, 1).url).toBe(`${BASE}/health`);
       expect(body).toEqual({
         every_minutes: 5,
         flap_guard: 2,
@@ -224,20 +241,25 @@ describe("settings tools", () => {
       expect(body.update_check_default).toBeUndefined();
     });
 
-    it("update_side_files_settings replaces the type list with the one given", async () => {
+    it("side_files replaces the type list with the one given", async () => {
       mockFetch
         .mockResolvedValueOnce(mockJson({ on: false, types: ["srt"] }))
         .mockResolvedValueOnce(mockJson({ on: true, types: ["srt", "ass"] }));
-      const res = await tools.get("update_side_files_settings")!({
+      const res = await tools.get("update_settings")!({
+        section: "side_files",
         settings: { on: true, types: ["srt", "ass"] },
       });
+      expect(callAt(mockFetch, 1).url).toBe(`${BASE}/side-files`);
       expect(callAt(mockFetch, 1).body).toEqual({ on: true, types: ["srt", "ass"] });
       expect(payload(res)).toEqual({ on: true, types: ["srt", "ass"] });
     });
 
     it("does not put when the read fails", async () => {
       mockFetch.mockResolvedValueOnce(mockError(500, JSON.stringify({ error: "broken" })));
-      const res = await tools.get("update_side_files_settings")!({ settings: { on: true } });
+      const res = await tools.get("update_settings")!({
+        section: "side_files",
+        settings: { on: true },
+      });
       expect(res.isError).toBe(true);
       expect(res.content[0].text).toContain("broken");
       expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -248,12 +270,15 @@ describe("settings tools", () => {
     mockFetch.mockResolvedValueOnce(
       mockError(400, JSON.stringify({ error: "feed_check_minutes is 0 (off) or 10 to 120" })),
     );
-    const res = await tools.get("update_search_settings")!({ settings: { feed_check_minutes: 3 } });
+    const res = await tools.get("update_settings")!({
+      section: "search",
+      settings: { feed_check_minutes: 3 },
+    });
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("feed_check_minutes is 0 (off) or 10 to 120");
   });
 
-  it("names the main fields in each update tool's description and says how it saves", () => {
+  it("names the main fields of every section in the update_settings description", () => {
     const expected: Record<string, string[]> = {
       naming: ["file_pattern", "episode_pattern", "track_pattern"],
       files: ["holding_days", "min_free_mb"],
@@ -268,22 +293,24 @@ describe("settings tools", () => {
       health: ["every_minutes", "flap_guard"],
       side_files: ["on", "types"],
     };
+    const text = descriptions.get("update_settings")!;
+    expect(text).toContain("get_settings");
     for (const [name, fields] of Object.entries(expected)) {
-      const text = descriptions.get(`update_${name}_settings`)!;
-      for (const field of fields) expect(text, `${name} ${field}`).toContain(field);
-      expect(text.includes("reads the current settings"), name).toBe(merging.includes(name));
+      const line = text.split("\n").find((l) => l.startsWith(`${name}:`));
+      expect(line, name).toBeDefined();
+      for (const field of fields) expect(line, `${name} ${field}`).toContain(field);
     }
   });
 
-  it("takes a settings object and nothing else", () => {
-    for (const [name] of sections) {
-      const shape = z.object(schemas.get(`update_${name}_settings`) as z.ZodRawShape);
-      expect(Object.keys(schemas.get(`update_${name}_settings`) as object)).toEqual(["settings"]);
-      expect(shape.safeParse({ settings: { a: 1 } }).success).toBe(true);
-      expect(shape.safeParse({ settings: "text" }).success).toBe(false);
-      expect(shape.safeParse({}).success).toBe(false);
-      expect(schemas.get(`get_${name}_settings`)).toEqual({});
-    }
+  it("takes a section and a settings object", () => {
+    const shape = z.object(schemas.get("update_settings") as z.ZodRawShape);
+    expect(Object.keys(schemas.get("update_settings") as object)).toEqual(["section", "settings"]);
+    expect(shape.safeParse({ section: "files", settings: { a: 1 } }).success).toBe(true);
+    expect(shape.safeParse({ section: "files", settings: "text" }).success).toBe(false);
+    expect(shape.safeParse({ section: "files" }).success).toBe(false);
+    expect(shape.safeParse({ settings: { a: 1 } }).success).toBe(false);
+    expect(shape.safeParse({ section: "proxy", settings: { a: 1 } }).success).toBe(false);
+    expect(Object.keys(schemas.get("get_settings") as object)).toEqual(["section"]);
   });
 
   it("get_settings_status reads what needs attention", async () => {

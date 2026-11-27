@@ -3,10 +3,7 @@ import { z } from "zod";
 import { buildQS, ok, err, pick, summarizeIn, READ, UPDATE, WRITE } from "../holyarrs/format.js";
 import type { HolyArrsClient } from "../holyarrs/client.js";
 
-const detailedParam = z
-  .boolean()
-  .optional()
-  .describe("Return the full server payload instead of the summary (default false)");
+const detailedParam = z.boolean().optional().describe("Raw payload");
 
 const dateOrTime = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/;
 
@@ -17,7 +14,7 @@ function summarizeCheck(c: Record<string, unknown>) {
 export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
   server.tool(
     "get_about",
-    "Get what this HolyArrs is: version, Go and SQLite versions, OS, whether it runs in a container, schema (migration) number, config folder, start folder, uptime and start time.",
+    "Get this HolyArrs's version, Go and SQLite versions, OS, container flag, schema number, config folder, uptime and start time.",
     {},
     READ,
     async () => {
@@ -31,7 +28,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "get_health",
-    "Get the program's quick health: ok, version, schema, uptime, the state of every source and downloader, live-screen clients, URL base and database write timings. Use list_health_checks for what is wrong and why.",
+    "Quick health: ok, version, schema, uptime, state of every source and downloader, URL base and database write timings. list_health_checks says what is wrong.",
     {},
     READ,
     async () => {
@@ -45,7 +42,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "list_health_checks",
-    "List the health checks from their last run, worst first: library folders, free disk space, sources, downloaders, backups, update and more, each with a state (ok, warning or error), a plain-words message and since when. Also returns the overall worst state and any download clients whose background reads fail (sync). Does not run the checks; use run_health_checks for fresh results.",
+    "List the health checks from their last run, worst first (library folders, disk space, sources, downloaders, backups, update) with state (ok, warning, error), message and since. Does not run them; use run_health_checks for fresh results.",
     { detailed: detailedParam },
     READ,
     async ({ detailed }) => {
@@ -66,12 +63,12 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "run_health_checks",
-    "Run the health checks now and return the fresh results in the same shape as list_health_checks. Run all of them, or only one group right after fixing something (backups, library_folder, source or downloader). An unhealthy or recovered state that holds past the flap guard also sends the Alerts that listen for it.",
+    "Run the health checks now and return fresh results like list_health_checks, all or one group. State changes that hold past the flap guard also send Alerts.",
     {
       only: z
         .enum(["backups", "library_folder", "source", "downloader"])
         .optional()
-        .describe("Run only this group of checks (default: all of them)"),
+        .describe("Only this group (default all)"),
       detailed: detailedParam,
     },
     WRITE,
@@ -87,7 +84,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "get_health_states",
-    "Get the running state of every background stage (downloads sync, backups, schedules, health checks and so on), every part (movies, shows, music, subtitles, requests, sources) and every linked app (sources, downloaders, subtitle sites, media servers), plus whether the app runs in safe mode. Look for a state other than running, a reason, stuck: true or many restarts.",
+    "Get the running state of every background stage, part and linked app, plus safe mode. Look for a state other than running, a reason, stuck: true or many restarts.",
     { detailed: detailedParam },
     READ,
     async ({ detailed }) => {
@@ -119,7 +116,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "get_disk_space",
-    "Get free and total space in bytes for every library folder (-1 means unknown), with its path, kind and label.",
+    "Get free and total bytes (-1 is unknown) for every library folder.",
     {},
     READ,
     async () => {
@@ -133,7 +130,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "get_metadata_health",
-    "Check whether the metadata server answers. Returns up: true, or up: false with a message explaining why.",
+    "Check whether the metadata server answers: up: true, or up: false with a message.",
     {},
     READ,
     async () => {
@@ -147,7 +144,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "get_update_status",
-    "Get the update check's last answer: whether the check is on, the feed it asks, when it last asked, the newest version, whether it is newer than the running one (newer), a link to the release, short notes and any problem. Never asks the feed itself and never installs anything.",
+    "Get the update check's last answer: newest version, whether it is newer than the running one, release link, notes and any problem. Never asks the feed itself and never installs anything.",
     {},
     READ,
     async () => {
@@ -161,37 +158,21 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "get_logs",
-    "Read the app log, newest first. Needs an API key with the admin scope; other keys get a 403. Secrets are masked by the server. Filter by level (info shows everything, warning shows warnings and errors, error only errors), by text, or by a day or time range. Returns the lines (at, level, text), the total number of matches and the offset and limit used; page with offset. Fails with 503 when this install keeps no log file.",
+    "Read the app log, newest first. Needs an API key with the admin scope (403 otherwise). Secrets are masked. Returns lines (at, level, text), the total and the offset and limit used; 503 when this install keeps no log file.",
     {
       level: z
         .enum(["info", "warning", "error"])
         .optional()
-        .describe("Least serious level to show (default: all levels)"),
-      q: z
-        .string()
-        .max(200)
-        .optional()
-        .describe("Only lines that contain this text, any case (up to 200 characters)"),
+        .describe("Lowest level to show (default all)"),
+      q: z.string().max(200).optional().describe("Only lines containing this text, any case"),
       from: z
         .string()
         .regex(dateOrTime)
         .optional()
-        .describe("Start: a day like 2026-10-01 or a full RFC 3339 time"),
-      to: z
-        .string()
-        .regex(dateOrTime)
-        .optional()
-        .describe(
-          "End: a day like 2026-10-31 (that whole day is included) or a full RFC 3339 time",
-        ),
-      offset: z.number().int().min(0).optional().describe("Lines to skip (default 0)"),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(200)
-        .optional()
-        .describe("Lines to return (1 to 200, default 50)"),
+        .describe("Start day (2026-10-01) or RFC 3339 time"),
+      to: z.string().regex(dateOrTime).optional().describe("End day (included) or RFC 3339 time"),
+      offset: z.number().int().min(0).optional().describe("Lines to skip"),
+      limit: z.number().int().min(1).max(200).optional().describe("Lines to return (default 50)"),
     },
     READ,
     async ({ level, q, from, to, offset, limit }) => {
@@ -206,7 +187,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "list_parts",
-    "List the app's parts (movies, shows, music, subtitles, requests, sources) with whether each is switched on, its running state and why it is not running, plus whether safe mode is active. Read only: turning parts on, off or restarting them is not offered. detailed adds the screen-to-part map and the stage list.",
+    "List the app's parts (movies, shows, music, subtitles, requests, sources) with on/off, running state, why one is not running, and whether safe mode is active. Read only; detailed adds the screen-to-part map and stages.",
     { detailed: detailedParam },
     READ,
     async ({ detailed }) => {
@@ -223,7 +204,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "list_messages",
-    "List the in-app messages of the user this key belongs to, newest first (approved, turned_down, ready or fixed, with the request or title they are about and when they were read), plus the unread count. People who approve requests also get how many are waiting, and people who manage the library how many reports are open.",
+    "List the in-app messages of this key's user, newest first, with the unread count. Approvers also get how many requests wait; library managers how many reports are open.",
     {
       limit: z
         .number()
@@ -231,7 +212,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
         .min(1)
         .max(500)
         .optional()
-        .describe("Messages to return (1 to 500, default 30 on the server)"),
+        .describe("Messages to return (default 30)"),
     },
     READ,
     async ({ limit }) => {
@@ -245,7 +226,7 @@ export function registerSystemTools(server: McpServer, client: HolyArrsClient) {
 
   server.tool(
     "mark_messages_read",
-    "Mark every in-app message of the user this key belongs to as read. There is no way to pick single messages.",
+    "Mark every in-app message of this key's user as read; single messages cannot be picked.",
     {},
     UPDATE,
     async () => {

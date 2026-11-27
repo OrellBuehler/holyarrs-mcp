@@ -14,18 +14,11 @@ import type { HolyArrsClient } from "../holyarrs/client.js";
 
 type Obj = Record<string, unknown>;
 
-const detailedParam = z
-  .boolean()
-  .optional()
-  .describe("Return the full server payload instead of the summary (default false)");
+const detailedParam = z.boolean().optional().describe("Raw payload");
 
-const kindParam = z
-  .enum(["movie", "show"])
-  .optional()
-  .describe("Only movies or only shows (default: both, interleaved)");
+const kindParam = z.enum(["movie", "show"]).optional().describe("Only this kind (default both)");
 
-const sourceOff =
-  "If the instance has metadata lookups switched off, the answer is {source_off: true, note} instead.";
+const sourceOff = "Answers {source_off: true} if metadata lookups are off.";
 
 function clip(value: unknown, max = 200) {
   return typeof value === "string" && value.length > max ? `${value.slice(0, max - 3)}...` : value;
@@ -129,20 +122,16 @@ function summarizeDetails(d: Obj) {
   });
 }
 
-function summarizeRow(data: unknown, detailed?: boolean) {
-  return summarizeIn(data, "items", summarizeItem, detailed);
+function summarizeRow(data: unknown) {
+  return summarizeIn(data, "items", summarizeItem);
 }
 
 export function registerDiscoverTools(server: McpServer, client: HolyArrsClient) {
   server.tool(
     "find_titles",
-    `Search in plain words. Understands descriptions such as "space movie with a robot from 2014", "scary movies from the 90s", "movie with Tom Hanks" or "western films before 1970" (kind, years, genres, people and other words) as well as plain names. Each list holds at most 24 titles. Returns how the words were understood (query), the matching titles already in the library (id, kind, name, year, genres) and titles you could add that are not in the library yet (more: tmdb_id, kind, name, year, whether already asked for). To add one, use its tmdb_id; to inspect a library title use its id. ${sourceOff}`,
+    `Search by name or plain-word description ("scary movies from the 90s", "movie with Tom Hanks"). Returns library titles (id) and addable ones (more, with tmdb_id).`,
     {
-      q: z
-        .string()
-        .min(1)
-        .max(300)
-        .describe("What to look for: a name or a description (cut at 300 characters)"),
+      q: z.string().min(1).max(300).describe("Name or description"),
       detailed: detailedParam,
     },
     READ,
@@ -159,40 +148,31 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_search_suggestions",
-    "Get the live search dropdown for a few typed letters: up to 8 ranked suggestions from the library, TMDB (movies, shows, people) and the music suggest index, plus up to 3 word completions. Each item has a kind (movie, show, person, artist, album, song), a name, a subtitle, whether it is in the library (have), missing or already asked for, and its ids (title_id, tmdb, person_id, mbid). Needs at least 2 characters. Quicker than find_titles for resolving a name to an id.",
+    "Live search dropdown for typed letters: up to 8 ranked suggestions from the library, TMDB and the music index, with kind, state and ids. Quicker than find_titles for resolving a name to an id.",
     {
-      q: z
-        .string()
-        .min(2)
-        .max(100)
-        .describe("The letters or words typed so far (2 to 100 characters)"),
+      q: z.string().min(2).max(100).describe("Letters typed so far"),
       kind: z
         .enum(["all", "movie", "show", "music", "people"])
         .optional()
-        .describe("Limit suggestions to one kind (default all)"),
-      detailed: detailedParam,
+        .describe("One kind only (default all)"),
     },
     READ,
-    async ({ q, kind, detailed }) => {
+    async ({ q, kind }) => {
       try {
         const data = await client.get(`/api/v1/search/suggest${buildQS({ q, kind })}`);
         return ok(
-          summarizeIn(
-            data,
-            "items",
-            (i) =>
-              pick(i, [
-                "kind",
-                "name",
-                "sub",
-                "state",
-                "title_id",
-                "tmdb",
-                "person_id",
-                "mbid",
-                "artist_mbid",
-              ]),
-            detailed,
+          summarizeIn(data, "items", (i) =>
+            pick(i, [
+              "kind",
+              "name",
+              "sub",
+              "state",
+              "title_id",
+              "tmdb",
+              "person_id",
+              "mbid",
+              "artist_mbid",
+            ]),
           ),
         );
       } catch (e) {
@@ -203,15 +183,15 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_title_details",
-    `Get the TMDB page of a movie or show whether or not it is in the library: overview, genres, runtime, rating, score, cast and directors (first 10), seasons for shows, release dates, the services it streams on in a region, similar titles, its collection, and whether it is already in the library (in_library, title_id) or asked for (ask). Use the tmdb_id from find_titles, get_search_suggestions or the discover tools. ${sourceOff}`,
+    `Get the TMDB page of a movie or show, in the library or not: overview, genres, rating, cast, seasons, release dates, streaming in a region, similar titles, and library (title_id) and ask state. tmdb_id comes from find_titles or the discover tools. ${sourceOff}`,
     {
-      kind: z.enum(["movie", "show"]).describe("movie or show"),
-      tmdb_id: id.describe("TMDB id of the movie or show"),
+      kind: z.enum(["movie", "show"]).describe("Title kind"),
+      tmdb_id: id.describe("TMDB id"),
       region: z
         .string()
         .regex(/^[A-Za-z]{2}$/)
         .optional()
-        .describe("Two-letter country code for the streaming services, such as CH (default US)"),
+        .describe("Country code, such as CH (default US)"),
       detailed: detailedParam,
     },
     READ,
@@ -231,26 +211,20 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_season_details",
-    `Get the episode list of one season of a show from TMDB, in the library or not: episode number, name, overview, runtime and air day. Season 0 holds the specials. ${sourceOff}`,
+    `Get one season's episode list from TMDB, in the library or not. Season 0 is specials.`,
     {
-      tmdb_id: id.describe("TMDB id of the show"),
-      season: z.number().int().min(0).max(999).describe("Season number (0 for specials)"),
-      detailed: detailedParam,
+      tmdb_id: id.describe("TMDB show id"),
+      season: z.number().int().min(0).max(999).describe("Season number"),
     },
     READ,
-    async ({ tmdb_id, season, detailed }) => {
+    async ({ tmdb_id, season }) => {
       try {
         const data = await client.get(`/api/v1/metadata/show/${tmdb_id}/seasons/${season}`);
         return ok(
-          summarizeIn(
-            data,
-            "episodes",
-            (e) => ({
-              ...pick(e, ["number", "name", "runtime", "air_day"]),
-              overview: clip(e.overview),
-            }),
-            detailed,
-          ),
+          summarizeIn(data, "episodes", (e) => ({
+            ...pick(e, ["number", "name", "runtime", "air_day"]),
+            overview: clip(e.overview),
+          })),
         );
       } catch (e) {
         return err(e);
@@ -260,17 +234,16 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "find_people",
-    `Search TMDB for actors, directors and other people by name. Each match has an id (use it with get_person), name, department and the titles they are known for. Paged by TMDB. ${sourceOff}`,
+    `Search TMDB for actors, directors and other people by name; the id goes to get_person.`,
     {
-      q: z.string().min(1).max(200).describe("Name of the person"),
-      page: z.number().int().min(1).max(500).optional().describe("Result page (default 1)"),
-      detailed: detailedParam,
+      q: z.string().min(1).max(200).describe("Person name"),
+      page: z.number().int().min(1).max(500).optional().describe("Result page"),
     },
     READ,
-    async ({ q, page, detailed }) => {
+    async ({ q, page }) => {
       try {
         const data = await client.get(`/api/v1/people/search${buildQS({ q, page })}`);
-        return ok(summarizeIn(data, "people", summarizePerson, detailed));
+        return ok(summarizeIn(data, "people", summarizePerson));
       } catch (e) {
         return err(e);
       }
@@ -279,31 +252,21 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_person",
-    `Get one person from TMDB with their movie filmography: biography, stats (years active, film count, average score) and one page of credits, each with the roles played, whether the movie is in the library (title_id) and whether it is already asked for. Defaults to oldest first, 24 credits a page. Use the id from find_people. ${sourceOff}`,
+    `Get one person from TMDB: biography, stats and one page of movie credits (roles, in_library with title_id, ask), oldest first, 24 a page.`,
     {
-      id: id.describe("TMDB person id (the id from find_people)"),
-      role: z
-        .enum(["all", "actor", "director"])
-        .optional()
-        .describe("Only credits as this role (default all)"),
+      id: id.describe("TMDB person id from find_people"),
+      role: z.enum(["all", "actor", "director"]).optional().describe("Credit role (default all)"),
       sort: z
         .enum(["oldest", "newest", "popular"])
         .optional()
-        .describe("Order of the credits (default oldest first)"),
-      page: z.number().int().min(1).max(500).optional().describe("Credits page (default 1)"),
-      page_size: z
-        .number()
-        .int()
-        .min(1)
-        .max(100)
-        .optional()
-        .describe("Credits per page (1 to 100, default 24)"),
+        .describe("Credit order (default oldest)"),
+      page: z.number().int().min(1).max(500).optional().describe("Credits page"),
       detailed: detailedParam,
     },
     READ,
-    async ({ id, role, sort, page, page_size, detailed }) => {
+    async ({ id, role, sort, page, detailed }) => {
       try {
-        const qs = buildQS({ role, sort, page, page_size });
+        const qs = buildQS({ role, sort, page });
         const data = await client.get(`/api/v1/people/${id}${qs}`);
         if (detailed || isSourceOff(data)) return ok(data);
         const body = data as Obj;
@@ -325,23 +288,20 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_watch_services",
-    `List the streaming services TMDB knows in one region for movies and shows together, best known first, each with an id and name. ${sourceOff}`,
+    `List the streaming services TMDB knows in a region, best known first.`,
     {
       region: z
         .string()
         .regex(/^[A-Za-z]{2}$/)
-        .describe("Two-letter country code, such as CH or US"),
-      detailed: detailedParam,
+        .describe("Country code, such as CH"),
     },
     READ,
-    async ({ region, detailed }) => {
+    async ({ region }) => {
       try {
         const data = await client.get(
           `/api/v1/watch-services${buildQS({ region: region.toUpperCase() })}`,
         );
-        return ok(
-          summarizeIn(data, "services", (s) => pick(s, ["id", "name", "priority"]), detailed),
-        );
+        return ok(summarizeIn(data, "services", (s) => pick(s, ["id", "name", "priority"])));
       } catch (e) {
         return err(e);
       }
@@ -350,20 +310,16 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_trending",
-    `Get what is trending this week or popular right now on TMDB, up to 20 movies and shows with their tmdb_id, year, genres, whether they are already in the library (in_library, title_id) and whether someone asked for them (ask). Add the ones you want with their tmdb_id. ${sourceOff}`,
+    `Get up to 20 movies and shows trending this week or popular now on TMDB, with tmdb_id, in_library/title_id and ask state.`,
     {
-      row: z
-        .enum(["trending", "popular"])
-        .optional()
-        .describe("trending: this week's trending titles (default); popular: most popular now"),
+      row: z.enum(["trending", "popular"]).optional().describe("Default trending"),
       kind: kindParam,
-      detailed: detailedParam,
     },
     READ,
-    async ({ row, kind, detailed }) => {
+    async ({ row, kind }) => {
       try {
         const qs = buildQS({ row: row ?? "trending", kind });
-        return ok(summarizeRow(await client.get(`/api/v1/discover${qs}`), detailed));
+        return ok(summarizeRow(await client.get(`/api/v1/discover${qs}`)));
       } catch (e) {
         return err(e);
       }
@@ -372,20 +328,16 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_new_releases",
-    `Get new and upcoming titles from TMDB, up to 20 movies and shows with their tmdb_id, year, genres, whether they are already in the library (in_library, title_id) and whether someone asked for them (ask). best: the best new releases (out in the last 24 months, rated 7.5 or more by at least 300 people, best rated first); upcoming: coming soon (movies not out yet, shows currently on the air). ${sourceOff}`,
+    `Get up to 20 new or upcoming movies and shows from TMDB, with tmdb_id, in_library and ask state. best: out in the last 24 months, rated 7.5+ by 300+ people; upcoming: not out yet or on the air.`,
     {
-      row: z
-        .enum(["best", "upcoming"])
-        .optional()
-        .describe("best: best new releases (default); upcoming: coming soon"),
+      row: z.enum(["best", "upcoming"]).optional().describe("Default best"),
       kind: kindParam,
-      detailed: detailedParam,
     },
     READ,
-    async ({ row, kind, detailed }) => {
+    async ({ row, kind }) => {
       try {
         const qs = buildQS({ row: row ?? "best", kind });
-        return ok(summarizeRow(await client.get(`/api/v1/discover${qs}`), detailed));
+        return ok(summarizeRow(await client.get(`/api/v1/discover${qs}`)));
       } catch (e) {
         return err(e);
       }
@@ -394,16 +346,15 @@ export function registerDiscoverTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "get_similar_titles",
-    `Get up to 20 titles TMDB recommends because you have one library movie or show ("Because you have it"), each with its tmdb_id, year, genres and whether it is already in the library or asked for. Good for finding what to add next. Fails with 404 when the library title does not exist. ${sourceOff}`,
+    `Get up to 20 titles TMDB recommends because you have one library movie or show, with tmdb_id and in_library/ask state. 404 when the library title does not exist.`,
     {
-      id: id.describe("Library title id of the movie or show (see list_titles)"),
-      detailed: detailedParam,
+      id: id.describe("Library title id (see list_titles)"),
     },
     READ,
-    async ({ id, detailed }) => {
+    async ({ id }) => {
       try {
         const qs = buildQS({ row: "similar", id });
-        return ok(summarizeRow(await client.get(`/api/v1/discover${qs}`), detailed));
+        return ok(summarizeRow(await client.get(`/api/v1/discover${qs}`)));
       } catch (e) {
         return err(e);
       }

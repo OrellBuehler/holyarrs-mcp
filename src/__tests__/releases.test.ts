@@ -68,14 +68,12 @@ describe("release tools", () => {
 
     it("sends the show and artist narrowing fields", async () => {
       mockFetch.mockResolvedValue(mockJson({ job_ids: [] }));
-      await tools.get("search_title")!({
-        id: 4,
-        season: 0,
-        version_id: 2,
-        item_id: 8,
-        album_id: 6,
-      });
-      expect(callAt(mockFetch).body).toEqual({ season: 0, version_id: 2, item_id: 8, album_id: 6 });
+      await tools.get("search_title")!({ id: 4, season: 0 });
+      expect(callAt(mockFetch, 0).body).toEqual({ season: 0 });
+      await tools.get("search_title")!({ id: 4, album_id: 6 });
+      expect(callAt(mockFetch, 1).body).toEqual({ album_id: 6 });
+      await tools.get("search_title")!({ id: 4, item_id: 31 });
+      expect(callAt(mockFetch, 2).body).toEqual({ item_id: 31 });
     });
 
     it("sends an empty body when nothing narrows the search", async () => {
@@ -86,8 +84,8 @@ describe("release tools", () => {
 
     it("explains choose and the two modes", () => {
       const text = descriptions.get("search_title")!;
-      expect(text).toContain("choose true (the default)");
-      expect(text).toContain("choose false it only judges and stores");
+      expect(text).toContain("unless choose is false");
+      expect(text).toContain("only judges and stores");
       expect(text).toContain("list_releases");
       expect(text).toContain("choose_release");
     });
@@ -120,15 +118,13 @@ describe("release tools", () => {
         slot_id: 1,
         item_id: 2,
         season: 3,
-        version_id: 4,
         album_id: 5,
         limit: 20,
-        offset: 40,
       });
       const call = callAt(mockFetch);
       expect(call.method).toBe("GET");
       expect(call.url).toBe(
-        `${BASE}/titles/9/releases?slot_id=1&item_id=2&season=3&version_id=4&album_id=5&limit=20&offset=40`,
+        `${BASE}/titles/9/releases?slot_id=1&item_id=2&season=3&album_id=5&limit=20`,
       );
     });
 
@@ -244,23 +240,18 @@ describe("release tools", () => {
       const text = descriptions.get("choose_release")!;
       expect(text).toContain("409");
       expect(text).toContain("needs_force");
-      expect(text).toContain("only retry with force true");
+      expect(text).toContain("retry with force true only if they accept");
     });
   });
 
   describe("turn_down_release", () => {
-    it("posts reason, slot_id and block_group", async () => {
+    it("posts the reason", async () => {
       mockFetch.mockResolvedValueOnce(mockJson({ id: 41, state: "turned_down" }));
-      await tools.get("turn_down_release")!({
-        id: 41,
-        reason: "fake files",
-        slot_id: 77,
-        block_group: true,
-      });
+      await tools.get("turn_down_release")!({ id: 41, reason: "fake files" });
       const call = callAt(mockFetch);
       expect(call.method).toBe("POST");
       expect(call.url).toBe(`${BASE}/releases/41/turn-down`);
-      expect(call.body).toEqual({ reason: "fake files", slot_id: 77, block_group: true });
+      expect(call.body).toEqual({ reason: "fake files" });
     });
 
     it("sends only what was given", async () => {
@@ -269,10 +260,8 @@ describe("release tools", () => {
       expect(callAt(mockFetch).body).toEqual({});
     });
 
-    it("limits the reason to 500 characters", () => {
-      const shape = z.object(schemas.get("turn_down_release") as z.ZodRawShape);
-      expect(shape.safeParse({ id: 41, reason: "x".repeat(500) }).success).toBe(true);
-      expect(shape.safeParse({ id: 41, reason: "x".repeat(501) }).success).toBe(false);
+    it("does not edit the shared Pick rules", () => {
+      expect(schemas.get("turn_down_release")).not.toHaveProperty("block_group");
     });
   });
 
@@ -312,21 +301,11 @@ describe("release tools", () => {
 
     it("posts the name and options and reads without side effects", async () => {
       mockFetch.mockResolvedValueOnce(mockJson(check));
-      await tools.get("check_release_name")!({
-        name: check.name,
-        title_id: 9,
-        pick_rules_id: 3,
-        size: 8_000_000_000,
-      });
+      await tools.get("check_release_name")!({ name: check.name, title_id: 9 });
       const call = callAt(mockFetch);
       expect(call.method).toBe("POST");
       expect(call.url).toBe(`${BASE}/releases/name-check`);
-      expect(call.body).toEqual({
-        name: check.name,
-        title_id: 9,
-        pick_rules_id: 3,
-        size: 8_000_000_000,
-      });
+      expect(call.body).toEqual({ name: check.name, title_id: 9 });
       expect(annotations.get("check_release_name")).toEqual({ readOnlyHint: true });
       expect(descriptions.get("check_release_name")).toContain("Nothing is stored");
     });
@@ -368,10 +347,9 @@ describe("release tools", () => {
       expect(data).toEqual(check);
     });
 
-    it("needs a name of 1 to 1000 characters", () => {
+    it("needs a name", () => {
       const shape = z.object(schemas.get("check_release_name") as z.ZodRawShape);
-      expect(shape.safeParse({ name: "" }).success).toBe(false);
-      expect(shape.safeParse({ name: "x".repeat(1001) }).success).toBe(false);
+      expect(shape.safeParse({}).success).toBe(false);
       expect(shape.safeParse({ name: "x" }).success).toBe(true);
     });
   });
@@ -446,8 +424,8 @@ describe("release tools", () => {
       mockFetch.mockResolvedValueOnce(
         mockJson({ releases: [held], total: 1, limit: 10, offset: 5 }),
       );
-      const data = payload(await tools.get("list_held_releases")!({ limit: 10, offset: 5 }));
-      expect(callAt(mockFetch).url).toBe(`${BASE}/held?limit=10&offset=5`);
+      const data = payload(await tools.get("list_held_releases")!({ limit: 10 }));
+      expect(callAt(mockFetch).url).toBe(`${BASE}/held?limit=10`);
       expect(data).toMatchObject({ total: 1, limit: 10, offset: 5 });
       expect(data.releases[0]).toMatchObject({
         id: 50,
@@ -490,8 +468,6 @@ describe("release tools", () => {
     it.each([
       ["remove_held_release", "/held/50", { id: 50 }, { removed: 1 }],
       ["remove_turned_down", "/turned-down/51", { id: 51 }, { removed: 1 }],
-      ["clear_held_releases", "/held", {}, { removed: 4 }],
-      ["clear_turned_down", "/turned-down", {}, { removed: 9 }],
     ])("%s sends a DELETE", async (name, path, args, answer) => {
       mockFetch.mockResolvedValueOnce(mockJson(answer));
       const res = await tools.get(name)!(args);
@@ -616,8 +592,9 @@ describe("release tools", () => {
     });
 
     it("says that the id is a slot id", () => {
-      expect(descriptions.get("decide_needs_decision")).toContain("slot_id");
-      expect(descriptions.get("decide_needs_decision")).toContain("not a download id");
+      const shape = schemas.get("decide_needs_decision") as Record<string, z.ZodType>;
+      expect(shape.id.description).toContain("slot_id");
+      expect(shape.id.description).toContain("not a download id");
     });
   });
 
@@ -640,12 +617,7 @@ describe("release tools", () => {
       "run_feed_check",
       "decide_needs_decision",
     ];
-    const del = [
-      "remove_held_release",
-      "clear_held_releases",
-      "remove_turned_down",
-      "clear_turned_down",
-    ];
+    const del = ["remove_held_release", "remove_turned_down"];
     for (const name of read) expect(annotations.get(name)).toEqual({ readOnlyHint: true });
     for (const name of write) {
       expect(annotations.get(name)).toEqual({ readOnlyHint: false, destructiveHint: false });
@@ -658,5 +630,8 @@ describe("release tools", () => {
       });
     }
     expect(tools.size).toBe(read.length + write.length + del.length);
+    for (const name of ["clear_held_releases", "clear_turned_down"]) {
+      expect(tools.has(name), name).toBe(false);
+    }
   });
 });

@@ -247,11 +247,6 @@ describe("episode and album tools", () => {
           points: 35,
           good_enough_points: 30,
           file_id: 77,
-          file: {
-            relative_path: "Severance/Season 01/S01E01.mkv",
-            size: 2500000000,
-            quality: { resolution: 1080, source: "web" },
-          },
         },
         {
           id: 9002,
@@ -268,24 +263,11 @@ describe("episode and album tools", () => {
     expect(body.episodes[1]).toMatchObject({ id: 502, dropped: true, slots: [] });
   });
 
-  it("list_episodes passes season, points and files and can return raw views", async () => {
+  it("list_episodes passes the season", async () => {
     mockFetch.mockResolvedValueOnce(mockJson(EPISODES));
-    const res = await tools.get("list_episodes")!({
-      id: 2,
-      season: 0,
-      include_points: true,
-      include_files: true,
-      detailed: true,
-    });
-    expect(callAt(mockFetch).url).toBe(`${BASE}/titles/2/episodes?season=0&points=1&files=1`);
-    const body = payload(res);
-    expect(body.count).toBe(2);
-    expect(body.episodes[0].still).toBe("https://image.tmdb.org/t/p/w780/still.jpg");
-    expect(body.episodes[0].slots[0].file.MediaInfo).toEqual({ streams: [{}] });
-
-    mockFetch.mockResolvedValueOnce(mockJson(EPISODES));
-    await tools.get("list_episodes")!({ id: 2, season: 1, include_points: false });
-    expect(callAt(mockFetch, 1).url).toBe(`${BASE}/titles/2/episodes?season=1`);
+    const res = await tools.get("list_episodes")!({ id: 2, season: 0 });
+    expect(callAt(mockFetch).url).toBe(`${BASE}/titles/2/episodes?season=0`);
+    expect(payload(res).count).toBe(2);
   });
 
   it("set_season_kept_up_to_date puts the flag to the season route", async () => {
@@ -337,6 +319,7 @@ describe("episode and album tools", () => {
     expect(body.count).toBe(2);
     expect(body.albums[0]).toEqual({
       id: 31,
+      mbid: "a1",
       name: "Tomorrow's Harvest",
       type: "album",
       secondary_types: [],
@@ -352,15 +335,14 @@ describe("episode and album tools", () => {
       better_wanted: 0,
       not_out_yet: 0,
     });
-    expect(body.albums[0].mbid).toBeUndefined();
+    expect(body.albums[1].disambiguation).toBeUndefined();
 
     mockFetch.mockResolvedValueOnce(mockJson(ALBUMS));
-    const raw = payload(await tools.get("list_artist_albums")!({ id: 3, detailed: true }));
+    await tools.get("list_artist_albums")!({ id: 3 });
     expect(callAt(mockFetch, 1).url).toBe(`${BASE}/titles/3/albums`);
-    expect(raw.albums[1].disambiguation).toBe("BBC");
   });
 
-  it("get_album drops the Pressing track lists unless detailed", async () => {
+  it("get_album drops the Pressing track lists", async () => {
     mockFetch.mockResolvedValueOnce(mockJson(ALBUM));
     const res = await tools.get("get_album")!({ id: 31 });
     expect(callAt(mockFetch).url).toBe(`${BASE}/albums/31`);
@@ -375,10 +357,6 @@ describe("episode and album tools", () => {
       formats: ["CD"],
     });
     expect(body.pressings[0].tracks).toBeUndefined();
-
-    mockFetch.mockResolvedValueOnce(mockJson(ALBUM));
-    const raw = payload(await tools.get("get_album")!({ id: 31, detailed: true }));
-    expect(raw).toEqual(ALBUM);
   });
 
   it("list_album_tracks summarizes tracks with compact slots", async () => {
@@ -407,10 +385,7 @@ describe("episode and album tools", () => {
       ],
     });
     expect(body.tracks[1].slots[0].state).toBe("wanted");
-
-    mockFetch.mockResolvedValueOnce(mockJson(TRACKS));
-    const raw = payload(await tools.get("list_album_tracks")!({ id: 31, detailed: true }));
-    expect(raw.tracks[0].recording_id).toBe("r1");
+    expect(body.tracks[0].recording_id).toBeUndefined();
   });
 
   it("update_album sends only the fields given", async () => {
@@ -502,7 +477,7 @@ describe("episode and album tools", () => {
     expect(parse("set_episode_kept_up_to_date", { id: 5 })).toBe(false);
     expect(parse("update_album", { id: 1, pressing_id: 0 })).toBe(false);
     expect(parse("update_artist_choices", { id: 1, album_types: [] })).toBe(false);
-    expect(parse("update_artist_choices", { id: 1, release_statuses: ["leaked"] })).toBe(false);
+    expect(parse("update_artist_choices", { id: 1, secondary_types: ["leaked"] })).toBe(false);
     expect(
       parse("update_artist_choices", { id: 1, secondary_types: ["live", "mixtape/street"] }),
     ).toBe(true);

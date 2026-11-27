@@ -126,7 +126,6 @@ describe("discover tools", () => {
     const off = { note: "Some rows are off on this install.", source_off: true };
     mockFetch.mockResolvedValueOnce(mockJson(off));
     expect(payload(await tools.get("find_titles")!({ q: "alien" }))).toEqual(off);
-    expect(descriptions.get("find_titles")).toContain("source_off");
   });
 
   it("get_search_suggestions sends q and kind and drops the pictures", async () => {
@@ -230,6 +229,7 @@ describe("discover tools", () => {
     expect(payload(await tools.get("get_title_details")!({ kind: "movie", tmdb_id: 603 }))).toEqual(
       off,
     );
+    expect(descriptions.get("get_title_details")).toContain("source_off");
   });
 
   it("get_title_details only accepts movie or show and a positive TMDB id", () => {
@@ -323,15 +323,6 @@ describe("discover tools", () => {
     });
   });
 
-  it("find_people detailed keeps the pictures", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockJson({ people: [{ id: "1", name: "A", profile: "p", known_for: [] }] }),
-    );
-    const body = payload(await tools.get("find_people")!({ q: "a", detailed: true }));
-    expect(callAt(mockFetch).url).toBe(`${BASE}/api/v1/people/search?q=a`);
-    expect(body.people[0].profile).toBe("p");
-  });
-
   it("get_person sends the filters and summarizes the filmography", async () => {
     mockFetch.mockResolvedValueOnce(
       mockJson({
@@ -384,12 +375,9 @@ describe("discover tools", () => {
         role: "actor",
         sort: "newest",
         page: 2,
-        page_size: 2,
       }),
     );
-    expect(callAt(mockFetch).url).toBe(
-      `${BASE}/api/v1/people/6384?role=actor&sort=newest&page=2&page_size=2`,
-    );
+    expect(callAt(mockFetch).url).toBe(`${BASE}/api/v1/people/6384?role=actor&sort=newest&page=2`);
     expect(body.person).toMatchObject({ id: "6384", name: "Keanu Reeves", department: "Acting" });
     expect(body.stats).toEqual({ films: 10, active: true });
     expect(body.total_results).toBe(10);
@@ -424,15 +412,14 @@ describe("discover tools", () => {
 
   it("get_person validates paging, role and sort", () => {
     const schema = z.object(schemas.get("get_person") as z.ZodRawShape);
-    expect(
-      schema.safeParse({ id: 1, role: "director", sort: "popular", page_size: 100 }).success,
-    ).toBe(true);
+    expect(schema.safeParse({ id: 1, role: "director", sort: "popular", page: 2 }).success).toBe(
+      true,
+    );
     for (const bad of [
       { id: "../1" },
       { id: 0 },
       { id: 1, role: "writer" },
       { id: 1, sort: "random" },
-      { id: 1, page_size: 101 },
       { id: 1, page: 501 },
     ]) {
       expect(schema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
@@ -476,7 +463,7 @@ describe("discover tools", () => {
     mockFetch.mockResolvedValueOnce(
       mockJson({ row: "best", title: "Best new releases", items: [ITEM] }),
     );
-    await tools.get("get_new_releases")!({ detailed: true });
+    await tools.get("get_new_releases")!({});
     expect(callAt(mockFetch).url).toBe(`${BASE}/api/v1/discover?row=best`);
 
     mockFetch.mockResolvedValueOnce(mockJson({ row: "upcoming", title: "Coming soon", items: [] }));
