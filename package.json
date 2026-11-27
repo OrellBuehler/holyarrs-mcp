@@ -1,0 +1,71 @@
+{
+  "name": "@orellbuehler/holyarrs-mcp",
+  "version": "0.1.0",
+  "description": "Model Context Protocol server for HolyArrs: library, shows, music, searches, releases, downloads, requests, subtitles, sources and system health.",
+  "type": "module",
+  "bin": {
+    "holyarrs-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "!dist/__tests__"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "spec:update": "bash scripts/update-openapi.sh",
+    "prepare": "npm run build"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "holyarrs",
+    "movies",
+    "tv",
+    "music",
+    "pvr",
+    "media-management",
+    "arr",
+    "claude",
+    "ai-agents",
+    "llm",
+    "ai"
+  ],
+  "author": "Orell Bühler",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OrellBuehler/holyarrs-mcp.git"
+  },
+  "homepage": "https://github.com/OrellBuehler/holyarrs-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/OrellBuehler/holyarrs-mcp/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.15.3",
+    "eslint": "^10.4.1",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.8.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.60.0",
+    "vitest": "^4.1.0"
+  }
+}
