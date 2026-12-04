@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { ok, err, READ, UPDATE } from "../holyarrs/format.js";
+import { ok, err, pruneUndefined, id, READ, UPDATE, WRITE } from "../holyarrs/format.js";
 import type { HolyArrsClient } from "../holyarrs/client.js";
 
 const names = [
@@ -60,7 +60,7 @@ export function registerSettingsTools(server: McpServer, client: HolyArrsClient)
     "update_settings",
     `Change fields of one settings section; others keep their value, a list or map you send replaces the old one. Call get_settings first for current values and field names. Main fields:
 naming: file_pattern, folder_pattern, colon, illegal, rename_on_import, show_folder_pattern, season_folder_pattern, episode_pattern, daily_pattern, anime_pattern, multi_episode_style, track_pattern
-files: holding_days, min_free_mb, skip_free_space_check, unkeep_deleted_movies, unkeep_deleted_episodes
+files: holding_days, min_free_mb, skip_free_space_check, unkeep_deleted_movies, unkeep_deleted_episodes, id_files
 title_defaults: {movie, show}, each library_folder_id, pick_rules_id, keep_up_to_date, search_on_add
 release_gate: release_gate, gate_delay_days, bulk_search_respects_gate
 search: feed_check_minutes, missing_search_count, missing_search_better, try_next_downloader, season_pack_upgrade, refuse_early_releases, refuse_tiny_releases, import_min_video_mb
@@ -84,6 +84,28 @@ side_files: on, types`,
         const merged = { ...((await client.get(route)) as Record<string, unknown>), ...settings };
         for (const key of drop ?? []) delete merged[key];
         return ok(await client.put(route, merged));
+      } catch (e) {
+        return err(e);
+      }
+    },
+  );
+
+  server.tool(
+    "sync_music_settings",
+    "Apply the saved music settings (album kinds and choices) to artists already in the Library, all or title_ids. Returns {artists: n}.",
+    {
+      title_ids: z.array(id).min(1).optional().describe("Only these artists (default all)"),
+      monitor: z
+        .boolean()
+        .optional()
+        .describe("false only includes albums the new kinds bring in; default also wants them"),
+    },
+    WRITE,
+    async ({ title_ids, monitor }) => {
+      try {
+        return ok(
+          await client.post("/api/v1/settings/music/apply", pruneUndefined({ title_ids, monitor })),
+        );
       } catch (e) {
         return err(e);
       }

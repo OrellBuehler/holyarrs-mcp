@@ -747,4 +747,34 @@ describe("activity tools", () => {
       expect(annotations.get(name), name).toEqual({ readOnlyHint: false, destructiveHint: false });
     }
   });
+
+  it("rename by title ids previews with a POST and renames with the same ids", async () => {
+    mockFetch.mockResolvedValueOnce(mockJson({ plan_hash: "a".repeat(64), steps: [] }));
+    const body = payload(await tools.get("preview_rename_library")!({ title_ids: [3, 4] }));
+    expect(callAt(mockFetch).url).toBe(`${BASE}/rename/preview`);
+    expect(callAt(mockFetch).method).toBe("POST");
+    expect(callAt(mockFetch).body).toEqual({ title_ids: [3, 4] });
+    expect(body.plan_hash).toBe("a".repeat(64));
+
+    mockFetch.mockResolvedValueOnce(mockJson({ job_id: 5 }));
+    await tools.get("rename_library")!({ plan_hash: "a".repeat(64), title_ids: [3, 4] });
+    expect(callAt(mockFetch, 1).url).toBe(`${BASE}/rename`);
+    expect(callAt(mockFetch, 1).body).toEqual({ plan_hash: "a".repeat(64), title_ids: [3, 4] });
+  });
+
+  it("delete_from_holding needs confirm true and is destructive", async () => {
+    const schema = z.object(schemas.get("delete_from_holding") as z.ZodRawShape);
+    expect(schema.safeParse({ ids: [5] }).success).toBe(false);
+    expect(schema.safeParse({ ids: [5], confirm: false }).success).toBe(false);
+    expect(schema.safeParse({ ids: [], confirm: true }).success).toBe(false);
+    expect(schema.safeParse({ ids: [5], confirm: true }).success).toBe(true);
+    expect(annotations.get("delete_from_holding")).toMatchObject({ destructiveHint: true });
+    expect(descriptions.get("delete_from_holding")).toContain("Cannot be undone");
+
+    mockFetch.mockResolvedValueOnce(mockJson({ results: [{ id: 5, result: "deleted" }] }));
+    const res = await tools.get("delete_from_holding")!({ ids: [5], confirm: true });
+    expect(callAt(mockFetch).url).toBe(`${BASE}/holding/delete`);
+    expect(callAt(mockFetch).body).toEqual({ ids: [5] });
+    expect(payload(res).results[0].id).toBe(5);
+  });
 });

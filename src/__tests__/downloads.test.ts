@@ -190,15 +190,23 @@ describe("download tools", () => {
       },
     );
 
-    it("control_download only accepts the five actions and cannot reach other routes", () => {
+    it("control_download only accepts its six actions and cannot reach other routes", () => {
       const shape = z.object(schemas.get("control_download") as z.ZodRawShape);
-      for (const action of ["pause", "resume", "top", "recheck", "reannounce"]) {
+      for (const action of ["pause", "resume", "top", "recheck", "reannounce", "cancel_removal"]) {
         expect(shape.safeParse({ id: 1, action }).success).toBe(true);
       }
       for (const action of ["remove", "../mark-failed", "pause-all", ""]) {
         expect(shape.safeParse({ id: 1, action }).success).toBe(false);
       }
       expect(shape.safeParse({ id: 1 }).success).toBe(false);
+    });
+
+    it("control_download cancel_removal posts to cancel-removal", async () => {
+      mockFetch.mockResolvedValueOnce(mockJson({ cancelled: true }));
+      const res = await tools.get("control_download")!({ id: 12, action: "cancel_removal" });
+      expect(callAt(mockFetch).url).toBe(`${BASE}/downloads/12/cancel-removal`);
+      expect(callAt(mockFetch).method).toBe("POST");
+      expect(payload(res)).toEqual({ cancelled: true });
     });
 
     it("control_download says recheck and reannounce are torrent-only", () => {

@@ -52,7 +52,7 @@ connects it over stdio. Every tool goes through the one REST `client`.
   annotation presets.
 - **`src/tools/*.ts`** — each exports a `register*Tools(server, client)` function that `server.ts`
   calls: `titles`, `episodes`, `releases`, `downloads`, `requests`, `activity`, `subtitles`,
-  `providers`, `settings`, `system`, `discover`.
+  `providers`, `settings`, `system`, `discover`, `cleanup`.
 - **`holyarrs-openapi.json`** — vendored copy of the HolyArrs OpenAPI description. Reference only,
   not used at runtime, and incomplete in places: the Go handlers in the HolyArrs repo
   (`app/backend/internal/**/routes*.go`) are the truth for params, bodies and whether a PUT is partial.
@@ -75,11 +75,12 @@ test_|refresh_|rescan_|search_|sync_|pause_|resume_|approve_|run_` are non-destr
   them to snake_case.
 - **List tools summarize by default** and offer `detailed: true` where the raw payload is useful.
 - **Partial updates:** most HolyArrs PUTs change only the fields sent; send only the given fields.
-  Where a PUT replaces the resource (Pick rules, own traits, the release_gate/downloader/health/
+  Where a PUT replaces the resource (Pick rules, own traits, clean-up rules, the release_gate/downloader/health/
   side_files settings sections) do read-modify-write.
 - **Safe defaults.** File deletion is opt-in. Preview/apply flows (`apply`, `plan_hash`, tidy
   `hash`) default to the preview. `remove_download` sends explicit `false`s because the server
-  defaults come from Settings and may delete files.
+  defaults come from Settings and may delete files. `delete_from_holding` (permanent) needs
+  `confirm: true`.
 - **Out of scope:** restart/shutdown/safe mode/update install, backups, parts/stages/links control,
   users, auth/keys/SSO, migrate, plugins, data packs, import secrets, log download, and create/update
   of anything holding credentials (Sources, Bridges, Downloaders, media servers, Alerts, subtitle

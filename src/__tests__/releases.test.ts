@@ -602,6 +602,7 @@ describe("release tools", () => {
     const read = [
       "list_releases",
       "get_search_outcome",
+      "list_release_files",
       "check_release_name",
       "list_searches",
       "list_held_releases",
@@ -633,5 +634,28 @@ describe("release tools", () => {
     for (const name of ["clear_held_releases", "clear_turned_down"]) {
       expect(tools.has(name), name).toBe(false);
     }
+  });
+
+  it("search_title sends words only for a list-only search", async () => {
+    mockFetch.mockResolvedValueOnce(mockJson({ job_ids: [1] }));
+    await tools.get("search_title")!({ id: 7, choose: false, words: "Dune 2021 2160p" });
+    expect(callAt(mockFetch).body).toEqual({ choose: false, words: "Dune 2021 2160p" });
+
+    const res = await tools.get("search_title")!({ id: 7, words: "Dune 2021" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("choose false");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    const schema = z.object(schemas.get("search_title") as z.ZodRawShape);
+    expect(schema.safeParse({ id: 7, choose: false, words: "ab" }).success).toBe(false);
+  });
+
+  it("list_release_files reads the file list of a release", async () => {
+    const files = { files: [{ path: "Dune/Dune.mkv", size: 123 }], total: 1 };
+    mockFetch.mockResolvedValueOnce(mockJson(files));
+    const res = await tools.get("list_release_files")!({ id: 88 });
+    expect(callAt(mockFetch).url).toBe(`${BASE}/release-files/88`);
+    expect(callAt(mockFetch).method).toBe("GET");
+    expect(payload(res)).toEqual(files);
   });
 });

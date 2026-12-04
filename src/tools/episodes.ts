@@ -16,6 +16,8 @@ import { summarizeTitle } from "./titles.js";
 
 type Row = Record<string, unknown>;
 
+const ref = z.number();
+
 const rows = (v: unknown) => (Array.isArray(v) ? (v as Row[]) : []);
 
 const SLOT_KEYS = [
@@ -25,6 +27,7 @@ const SLOT_KEYS = [
   "state",
   "reason",
   "good_enough",
+  "keep_up_to_date",
   "points",
   "good_enough_points",
   "file_id",
@@ -142,15 +145,27 @@ export function registerEpisodeTools(server: McpServer, client: HolyArrsClient) 
 
   server.tool(
     "set_episode_kept_up_to_date",
-    "Turn keeping one episode up to date on or off.",
+    "Turn keeping one episode up to date on or off, for the episode or (with version_id) for one Version alone.",
     {
       id: id.describe("Episode id from list_episodes"),
-      keep_up_to_date: z.boolean().describe("Keep up to date, or stop"),
+      keep_up_to_date: z
+        .boolean()
+        .nullable()
+        .describe("Keep up to date, or stop; null (with version_id) follows the episode again"),
+      version_id: ref.optional().describe("Only this Version's Slot"),
     },
     UPDATE,
-    async ({ id, keep_up_to_date }) => {
+    async ({ id, keep_up_to_date, version_id }) => {
       try {
-        return ok(await client.put(`/api/v1/episodes/${id}`, { keep_up_to_date }));
+        if (keep_up_to_date === null && version_id === undefined) {
+          throw new Error("keep_up_to_date null needs version_id");
+        }
+        return ok(
+          await client.put(
+            `/api/v1/episodes/${id}`,
+            pruneUndefined({ keep_up_to_date, version_id }),
+          ),
+        );
       } catch (e) {
         return err(e);
       }
@@ -231,24 +246,31 @@ export function registerEpisodeTools(server: McpServer, client: HolyArrsClient) 
 
   server.tool(
     "update_album",
-    "Change one album: keep_up_to_date and/or pressing_id; tracks follow a chosen Pressing. 409 if the artist's kinds exclude the album.",
+    "Change one album; send at least one field. Tracks follow a chosen Pressing. 409 if the artist's kinds exclude the album, unless include is sent. keep_edition goes alone and answers the new album. folder links files by hand; with dry_run it only shows the match (an empty folder lists the artist's folders).",
     {
       id: id.describe("Album id from list_artist_albums"),
+      include: z.boolean().optional().describe("true includes this album whatever the kinds"),
       keep_up_to_date: z.boolean().optional().describe("Keep up to date, or stop"),
       pressing_id: id.optional().describe("Pressing id from get_album"),
+      keep_edition: id.optional().describe("Another Pressing id to keep as its own album too"),
+      folder: z.string().optional().describe("Album folder inside the artist's folder"),
+      dry_run: z.boolean().optional().describe("With folder alone: preview, link nothing"),
     },
     UPDATE,
-    async ({ id, keep_up_to_date, pressing_id }) => {
+    async ({ id, ...changes }) => {
       try {
-        if (keep_up_to_date === undefined && pressing_id === undefined) {
-          throw new Error("send keep_up_to_date and/or pressing_id");
+        const body = pruneUndefined({ ...changes, include: changes.include || undefined });
+        const { dry_run, ...fields } = body;
+        if (Object.keys(fields).length === 0) {
+          throw new Error("send include, keep_up_to_date, pressing_id, keep_edition and/or folder");
         }
-        return ok(
-          await client.put(
-            `/api/v1/albums/${id}`,
-            pruneUndefined({ keep_up_to_date, pressing_id }),
-          ),
-        );
+        if (fields.keep_edition !== undefined && Object.keys(body).length > 1) {
+          throw new Error("keep_edition goes alone");
+        }
+        if (dry_run && (fields.folder === undefined || Object.keys(fields).length > 1)) {
+          throw new Error("dry_run goes with folder alone");
+        }
+        return ok(await client.put(`/api/v1/albums/${id}`, body));
       } catch (e) {
         return err(e);
       }

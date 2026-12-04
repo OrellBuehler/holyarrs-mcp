@@ -34,11 +34,12 @@ describe("settings tools", () => {
     vi.restoreAllMocks();
   });
 
-  it("has four tools: get_settings, update_settings, the status and the naming preview", () => {
+  it("has get_settings, update_settings, the status, the naming preview and the music apply", () => {
     expect([...tools.keys()].sort()).toEqual([
       "get_settings",
       "get_settings_status",
       "preview_naming",
+      "sync_music_settings",
       "update_settings",
     ]);
     expect(annotations.get("get_settings")).toEqual({ readOnlyHint: true });
@@ -369,5 +370,17 @@ describe("settings tools", () => {
       expect(res.isError).toBe(true);
       expect(res.content[0].text).toContain("must hold {title}");
     });
+  });
+
+  it("sync_music_settings posts only the fields given", async () => {
+    mockFetch.mockResolvedValue(mockJson({ artists: 4 }));
+    const res = await tools.get("sync_music_settings")!({});
+    expect(callAt(mockFetch).url).toBe(`${BASE}/music/apply`);
+    expect(callAt(mockFetch).method).toBe("POST");
+    expect(callAt(mockFetch).body).toEqual({});
+    expect(payload(res)).toEqual({ artists: 4 });
+
+    await tools.get("sync_music_settings")!({ title_ids: [3, 9], monitor: false });
+    expect(callAt(mockFetch, 1).body).toEqual({ title_ids: [3, 9], monitor: false });
   });
 });

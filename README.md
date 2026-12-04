@@ -22,7 +22,7 @@ Point Claude (or any MCP client) at it and the agent can:
 - **Explain itself** — history per title, episode or album, jobs, schedules, health checks, disk
   space, Source and Downloader tests, and the app log.
 
-167 tools, zero install (`npx`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
+181 tools, zero install (`npx`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
 client.
 
 > HolyArrs also has a small built-in MCP endpoint (`/api/v1/mcp`, behind the `ai_apps` feature,
@@ -64,7 +64,7 @@ acts as the person who made it, within its scopes:
 | ------- | -------------------------------------------------------------------------------------------------------------------- |
 | `read`  | Every list/get tool                                                                                                  |
 | `write` | Adding, changing, searching, downloads, requests and settings                                                        |
-| `admin` | Only needed for `get_logs`; leave it off unless you want the agent to read the log                                   |
+| `admin` | Only needed for `get_logs` and the clean-up rule tools; leave it off unless you want those                           |
 | others  | `control` (restart, parts, stages) and `health_read` are not used — this server has no tools for restart or shutdown |
 
 `read,write` is the recommended key. A route the key does not cover answers `403` with the scope
@@ -105,42 +105,44 @@ up to date** is monitoring, **Sources** are indexers, **Downloaders** are downlo
 | `list_title_copies` / `get_title_points`            | A movie's files, and how Pick rules score the held file                  |
 | `list_collections` / `get_collection`               | Movie series in the Library                                              |
 | `list_tags`                                         | Tags in use                                                              |
+| `list_version_folders` / `set_version_folder`       | Relink a Version whose folder was renamed on disk                        |
 
 ### Shows and music
 
-| Tool                                                         | Description                                 |
-| ------------------------------------------------------------ | ------------------------------------------- |
-| `list_seasons` / `list_episodes`                             | Seasons and episodes with Slot states       |
-| `set_season_kept_up_to_date` / `set_episode_kept_up_to_date` | Monitor or unmonitor a season or episode    |
-| `list_episode_groups`                                        | TMDB episode orders for a show              |
-| `list_artist_albums` / `get_album` / `list_album_tracks`     | An artist's albums, Pressings and tracks    |
-| `update_album` / `update_artist_choices`                     | Keep an album, pick a Pressing, album types |
+| Tool                                                         | Description                                                                            |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `list_seasons` / `list_episodes`                             | Seasons and episodes with Slot states                                                  |
+| `set_season_kept_up_to_date` / `set_episode_kept_up_to_date` | Monitor or unmonitor a season or episode                                               |
+| `list_episode_groups`                                        | TMDB episode orders for a show                                                         |
+| `list_artist_albums` / `get_album` / `list_album_tracks`     | An artist's albums, Pressings and tracks                                               |
+| `update_album` / `update_artist_choices`                     | Keep or include an album, pick a Pressing, keep an edition, link a folder; album types |
 
 ### Searching and releases
 
-| Tool                                            | Description                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------ |
-| `search_title`                                  | Search a title, season, episode or album (or judge only)     |
-| `list_releases` / `get_search_outcome`          | Judged releases with points and refusal reasons; why nothing |
-| `choose_release` / `turn_down_release`          | Send a release, or blocklist it                              |
-| `check_release_name`                            | Dry run: how a release name is read and scored               |
-| `search_missing` / `search_better`              | Library-wide searches for missing copies and upgrades        |
-| `run_feed_check` / `list_searches`              | Check the feeds now; running and recent searches             |
-| `list_held_releases` / `remove_held_release`    | Releases held back                                           |
-| `list_turned_down` / `remove_turned_down`       | The blocklist                                                |
-| `list_needs_decision` / `decide_needs_decision` | Items waiting for a person                                   |
+| Tool                                            | Description                                                                   |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `search_title`                                  | Search a title, season, episode or album (or judge only, also by typed words) |
+| `list_releases` / `get_search_outcome`          | Judged releases with points and refusal reasons; why nothing                  |
+| `list_release_files`                            | The files inside a torrent release                                            |
+| `choose_release` / `turn_down_release`          | Send a release, or blocklist it                                               |
+| `check_release_name`                            | Dry run: how a release name is read and scored                                |
+| `search_missing` / `search_better`              | Library-wide searches for missing copies and upgrades                         |
+| `run_feed_check` / `list_searches`              | Check the feeds now; running and recent searches                              |
+| `list_held_releases` / `remove_held_release`    | Releases held back                                                            |
+| `list_turned_down` / `remove_turned_down`       | The blocklist                                                                 |
+| `list_needs_decision` / `decide_needs_decision` | Items waiting for a person                                                    |
 
 ### Downloads
 
-| Tool                                                                        | Description                                                  |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `list_downloads` / `list_download_clients`                                  | Progress, speed, state and warnings; each Downloader's state |
-| `control_download` / `set_downloads_paused`                                 | Pause, resume, top, recheck, reannounce; pause everything    |
-| `remove_download` / `mark_download_failed`                                  | Remove (files kept unless asked), or fail and search again   |
-| `import_download` / `list_imports`                                          | Retry an import; recent imports                              |
-| `list_download_matches` / `answer_download_match` / `run_download_matching` | Confirm what an outside torrent is                           |
-| `confirm_download_edition` / `clear_waiting_downloads`                      | Edition confirmation; clear imported usenet jobs             |
-| `scan_manual_import` / `import_files_by_hand`                               | Manual import                                                |
+| Tool                                                                        | Description                                                                         |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `list_downloads` / `list_download_clients`                                  | Progress, speed, state and warnings; each Downloader's state                        |
+| `control_download` / `set_downloads_paused`                                 | Pause, resume, top, recheck, reannounce, cancel a waiting removal; pause everything |
+| `remove_download` / `mark_download_failed`                                  | Remove (files kept unless asked), or fail and search again                          |
+| `import_download` / `list_imports`                                          | Retry an import; recent imports                                                     |
+| `list_download_matches` / `answer_download_match` / `run_download_matching` | Confirm what an outside torrent is                                                  |
+| `confirm_download_edition` / `clear_waiting_downloads`                      | Edition confirmation; clear imported usenet jobs                                    |
+| `scan_manual_import` / `import_files_by_hand`                               | Manual import                                                                       |
 
 ### Requests
 
@@ -156,25 +158,26 @@ up to date** is monitoring, **Sources** are indexers, **Downloaders** are downlo
 
 ### Activity
 
-| Tool                                                  | Description                                       |
-| ----------------------------------------------------- | ------------------------------------------------- |
-| `get_calendar`                                        | Movie dates, episodes and albums in a range       |
-| `get_history`                                         | Everything HolyArrs did, by title, episode, album |
-| `list_jobs` / `list_active_jobs` / `get_job`          | Background jobs and their results                 |
-| `list_schedules` / `update_schedule` / `run_schedule` | Scheduled jobs                                    |
-| `preview_rename_library` / `rename_library`           | Rename the Library (preview, then apply)          |
-| `preview_rename_title` / `rename_title`               | Rename one title (preview, then apply)            |
-| `list_holding` / `restore_from_holding`               | Restore deleted files                             |
+| Tool                                                            | Description                                               |
+| --------------------------------------------------------------- | --------------------------------------------------------- |
+| `get_calendar`                                                  | Movie dates, episodes and albums in a range               |
+| `get_history`                                                   | Everything HolyArrs did, by title, episode, album         |
+| `list_jobs` / `list_active_jobs` / `get_job`                    | Background jobs and their results                         |
+| `list_schedules` / `update_schedule` / `run_schedule`           | Scheduled jobs                                            |
+| `preview_rename_library` / `rename_library`                     | Rename the Library or chosen titles (preview, then apply) |
+| `preview_rename_title` / `rename_title`                         | Rename one title (preview, then apply)                    |
+| `list_holding` / `restore_from_holding` / `delete_from_holding` | Restore deleted files, or delete them for good            |
 
 ### Subtitles
 
-| Tool                                              | Description                              |
-| ------------------------------------------------- | ---------------------------------------- |
-| `list_title_subtitles` / `list_missing_subtitles` | Subtitle state and what is still missing |
-| `search_subtitles` / `search_missing_subtitles`   | Search for one title or everything       |
-| `set_subtitle_wish` / `list_subtitle_languages`   | Wanted languages                         |
-| `sync_subtitle` / `turn_down_subtitle`            | Fix timing, or reject a wrong subtitle   |
-| `list_subtitle_sites` / `test_subtitle_site`      | Subtitle sites                           |
+| Tool                                              | Description                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------------- |
+| `list_title_subtitles` / `list_missing_subtitles` | Subtitle state and what is still missing                            |
+| `search_subtitles` / `search_missing_subtitles`   | Search for one title or everything                                  |
+| `set_subtitle_wish` / `list_subtitle_languages`   | Wanted languages                                                    |
+| `sync_subtitle` / `turn_down_subtitle`            | Fix timing (offset, breaks, frame rate), or reject a wrong subtitle |
+| `run_subtitle_clean`                              | Clean one subtitle, a title's or all again                          |
+| `list_subtitle_sites` / `test_subtitle_site`      | Subtitle sites                                                      |
 
 ### Sources, Downloaders and folders
 
@@ -197,8 +200,18 @@ up to date** is monitoring, **Sources** are indexers, **Downloaders** are downlo
 | Tool                               | Description                                                                                                                                                          |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_settings` / `update_settings` | One section: naming, files, title_defaults, release_gate, search, show, music, subtitle, downloader, request, health, side_files (updates only change what you send) |
+| `sync_music_settings`              | Apply the music settings to artists already in the Library                                                                                                           |
 | `get_settings_status`              | What needs attention                                                                                                                                                 |
 | `preview_naming`                   | Example names for unsaved naming settings                                                                                                                            |
+
+### Clean-up
+
+| Tool                                                                                         | Description                                                                |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `list_cleanup_rules` / `create_cleanup_rule` / `update_cleanup_rule` / `delete_cleanup_rule` | Rules that pick watched or unwatched movies and shows to leave the Library |
+| `preview_cleanup_rule`                                                                       | What a saved or unsaved rule would pick today                              |
+| `list_leaving_soon`                                                                          | Titles the rules will delete, soonest first                                |
+| `get_title_keep` / `set_title_keep`                                                          | The Keep mark that protects a title from clean-up                          |
 
 ### System
 
@@ -235,6 +248,10 @@ Destructive actions are never implicit:
   `delete_files` is true, and even then they go to the holding folder (`restore_from_holding`).
 - `remove_download` always sends `delete_files: false` unless asked, whatever the server-side
   default in Settings → Downloaders.
+- `delete_from_holding` is the one tool that removes files for good: it needs `confirm: true` and
+  an owner's key.
+- A clean-up rule starts in preview and can only be turned on within a day of
+  `preview_cleanup_rule`; what it deletes goes to the holding folder.
 - Renames and tidies are two-step: the preview returns a hash the apply call must send back.
 - `choose_release` refuses releases that failed the Pick rules until the agent retries with
   `force` after the person agrees.

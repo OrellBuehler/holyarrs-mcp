@@ -843,4 +843,42 @@ describe("title tools", () => {
     expect(descriptions.get("delete_title")).toContain("delete_files");
     expect(descriptions.get("move_title")).toContain("apply");
   });
+
+  it("add_movie and add_show pass tags and season numbers through", async () => {
+    mockFetch.mockResolvedValue(mockJson({ title: { id: 9, kind: "show", name: "Severance" } }));
+    await tools.get("add_movie")!({ external_id: "tmdb:693134", tags: ["4k"] });
+    expect(callAt(mockFetch, 0).body).toEqual({ id: "tmdb:693134", tags: ["4k"] });
+    await tools.get("add_show")!({ external_id: "tmdb:95396", season_numbers: [0, 2] });
+    expect(callAt(mockFetch, 1).url).toBe(`${BASE}/shows`);
+    expect(callAt(mockFetch, 1).body).toEqual({ id: "tmdb:95396", season_numbers: [0, 2] });
+    const schema = z.object(schemas.get("add_show") as z.ZodRawShape);
+    expect(schema.safeParse({ external_id: "tmdb:1", season_numbers: [-1] }).success).toBe(false);
+  });
+
+  it("lookup_show keeps where a show is owned and which copies it has", async () => {
+    mockFetch.mockResolvedValueOnce(
+      mockJson({
+        shows: [{ name: "Severance", title_id: 9, owned_on: ["Plex"], copies: ["main", "4k"] }],
+      }),
+    );
+    const body = payload(await tools.get("lookup_show")!({ term: "severance" }));
+    expect(body.shows[0]).toMatchObject({ owned_on: ["Plex"], copies: ["main", "4k"] });
+  });
+
+  it("list_version_folders and set_version_folder use the relink route", async () => {
+    const found = { folders: [{ folder: "Dune (2021)", found: 1 }], missing: 1 };
+    mockFetch.mockResolvedValueOnce(mockJson(found));
+    const res = await tools.get("list_version_folders")!({ id: 7, version_id: 20 });
+    expect(callAt(mockFetch).url).toBe(`${BASE}/titles/7/versions/20/relink`);
+    expect(callAt(mockFetch).method).toBe("GET");
+    expect(payload(res)).toEqual(found);
+
+    mockFetch.mockResolvedValueOnce(mockJson({ job_id: 4 }));
+    await tools.get("set_version_folder")!({ id: 7, version_id: 20, folder: "Dune (2021)" });
+    expect(callAt(mockFetch, 1).method).toBe("POST");
+    expect(callAt(mockFetch, 1).url).toBe(`${BASE}/titles/7/versions/20/relink`);
+    expect(callAt(mockFetch, 1).body).toEqual({ folder: "Dune (2021)" });
+    const schema = z.object(schemas.get("set_version_folder") as z.ZodRawShape);
+    expect(schema.safeParse({ id: 7, version_id: "../1", folder: "x" }).success).toBe(false);
+  });
 });

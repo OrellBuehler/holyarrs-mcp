@@ -87,6 +87,9 @@ const want = z.object({
   forced: z.boolean().optional().describe("Forced (foreign-speech) track"),
 });
 
+const offsetMs = z.number().int().min(-600000).max(600000);
+const fps = z.number().min(1).max(120);
+
 export function registerSubtitleTools(server: McpServer, client: HolyArrsClient) {
   server.tool(
     "list_title_subtitles",
@@ -210,21 +213,73 @@ export function registerSubtitleTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "sync_subtitle",
-    "Shift every cue of a saved subtitle by offset_ms. Not repeat-safe: twice shifts twice. The old text goes to the holding folder. Only for subtitles HolyArrs saved. Returns the new row with a new id.",
+    "Retime a saved subtitle: shift every cue by offset_ms, shift differently from given points on (breaks) and/or convert the frame rate (from_fps and to_fps together). Send at least one. Not repeat-safe: twice shifts twice. The old text goes to the holding folder. Only for subtitles HolyArrs saved. Returns the new row with a new id.",
     {
       id: id.describe("Subtitle id from list_title_subtitles"),
-      offset_ms: z
-        .number()
-        .int()
-        .min(-600000)
-        .max(600000)
-        .describe("Shift in ms, positive is later"),
+      offset_ms: offsetMs.optional().describe("Shift in ms, positive is later"),
+      breaks: z
+        .array(
+          z.object({
+            from_ms: z.number().int().min(0).describe("Cues starting here or later"),
+            offset_ms: z
+              .number()
+              .int()
+              .min(-3600000)
+              .max(3600000)
+              .describe("Their whole shift in ms, not added to the one before"),
+          }),
+        )
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("Other shifts from points in the video on, in rising order"),
+      from_fps: fps.optional().describe("Frame rate it was timed for, such as 25"),
+      to_fps: fps.optional().describe("Frame rate of the video, such as 23.976"),
     },
     WRITE,
-    async ({ id, offset_ms }) => {
+    async ({ id, ...fix }) => {
       try {
-        const data = await client.post(`/api/v1/subtitles/${id}/sync`, { offset_ms });
+        const body = pruneUndefined(fix);
+        if (Object.keys(body).length === 0) {
+          throw new Error("send offset_ms, breaks and/or from_fps with to_fps");
+        }
+        if ((body.from_fps === undefined) !== (body.to_fps === undefined)) {
+          throw new Error("from_fps and to_fps go together");
+        }
+        const data = await client.post(`/api/v1/subtitles/${id}/sync`, body);
         return ok(summarizeSubtitle(data as Record<string, unknown>));
+      } catch (e) {
+        return err(e);
+      }
+    },
+  );
+
+  server.tool(
+    "run_subtitle_clean",
+    "Clean subtitles again by the subtitle settings' clean rules (such as ad lines): one subtitle, a title's, or with all true the whole library as a background job. Send exactly one of subtitle_id, title_id and all. Answers changed, or queued for all.",
+    {
+      subtitle_id: id.optional().describe("One subtitle, from list_title_subtitles"),
+      title_id: id.optional().describe("Every subtitle of this title"),
+      all: z.boolean().optional().describe("true: every subtitle in the library"),
+      found: z
+        .boolean()
+        .optional()
+        .describe(
+          "Also clean subtitles other apps left beside the videos (default only saved ones)",
+        ),
+    },
+    WRITE,
+    async ({ subtitle_id, title_id, all, found }) => {
+      try {
+        const targets = [
+          subtitle_id !== undefined && `/api/v1/subtitles/${subtitle_id}/clean`,
+          title_id !== undefined && `/api/v1/titles/${title_id}/subtitles/clean`,
+          all === true && "/api/v1/subtitles/clean",
+        ].filter((t): t is string => typeof t === "string");
+        if (targets.length !== 1) {
+          throw new Error("send exactly one of subtitle_id, title_id and all: true");
+        }
+        return ok(await client.post(`${targets[0]}${buildQS({ found: found || undefined })}`));
       } catch (e) {
         return err(e);
       }

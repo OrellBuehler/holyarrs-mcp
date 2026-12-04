@@ -209,15 +209,17 @@ export function registerDownloadTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "control_download",
-    "Control one active download: pause, resume, top (first in the queue), recheck (re-hash files) or reannounce (ask trackers again); the last two are torrent-only. 409 when not active or the Downloader is read-only or lacks that control.",
+    "Control one active download: pause, resume, top (first in the queue), recheck (re-hash files) or reannounce (ask trackers again); the last two are torrent-only. cancel_removal drops a removal still waiting on the Downloader, so the download stays there. 409 when not active or the Downloader is read-only or lacks that control.",
     {
       id: downloadId,
-      action: z.enum(["pause", "resume", "top", "recheck", "reannounce"]).describe("What to do"),
+      action: z
+        .enum(["pause", "resume", "top", "recheck", "reannounce", "cancel_removal"])
+        .describe("What to do"),
     },
     UPDATE,
     async ({ id, action }) => {
       try {
-        return ok(await client.post(`/api/v1/downloads/${id}/${action}`));
+        return ok(await client.post(`/api/v1/downloads/${id}/${action.replace("_", "-")}`));
       } catch (e) {
         return err(e);
       }

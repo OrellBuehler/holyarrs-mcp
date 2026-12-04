@@ -241,7 +241,47 @@ describe("subtitle tools", () => {
     expect(schema.safeParse({ id: 1, offset_ms: -600000 }).success).toBe(true);
     expect(schema.safeParse({ id: 1, offset_ms: 600001 }).success).toBe(false);
     expect(schema.safeParse({ id: 1, offset_ms: 1.5 }).success).toBe(false);
-    expect(schema.safeParse({ id: 1 }).success).toBe(false);
+    expect(schema.safeParse({ id: 1, from_fps: 0.5, to_fps: 25 }).success).toBe(false);
+    expect(
+      schema.safeParse({ id: 1, breaks: [{ from_ms: 600000, offset_ms: 3600001 }] }).success,
+    ).toBe(false);
+    expect(schema.safeParse({ id: 1, breaks: [] }).success).toBe(false);
+  });
+
+  it("sync_subtitle sends breaks and a frame rate change as given", async () => {
+    mockFetch.mockResolvedValue(mockJson({ ...SUBTITLE, ID: 56 }));
+    const breaks = [{ from_ms: 600000, offset_ms: 4500 }];
+    await tools.get("sync_subtitle")!({ id: 41, offset_ms: 1500, breaks });
+    expect(callAt(mockFetch).body).toEqual({ offset_ms: 1500, breaks });
+    await tools.get("sync_subtitle")!({ id: 41, from_fps: 25, to_fps: 23.976 });
+    expect(callAt(mockFetch, 1).body).toEqual({ from_fps: 25, to_fps: 23.976 });
+  });
+
+  it("sync_subtitle refuses an empty fix or half a frame rate change", async () => {
+    for (const args of [{ id: 41 }, { id: 41, from_fps: 25 }]) {
+      const res = await tools.get("sync_subtitle")!(args);
+      expect(res.isError).toBe(true);
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("run_subtitle_clean picks the route by its one target", async () => {
+    mockFetch.mockResolvedValue(mockJson({ changed: 1 }));
+    await tools.get("run_subtitle_clean")!({ subtitle_id: 41 });
+    await tools.get("run_subtitle_clean")!({ title_id: 7, found: true });
+    await tools.get("run_subtitle_clean")!({ all: true });
+    expect(callAt(mockFetch, 0).url).toBe(`${BASE}/api/v1/subtitles/41/clean`);
+    expect(callAt(mockFetch, 1).url).toBe(`${BASE}/api/v1/titles/7/subtitles/clean?found=true`);
+    expect(callAt(mockFetch, 2).url).toBe(`${BASE}/api/v1/subtitles/clean`);
+    expect(callAt(mockFetch, 2).method).toBe("POST");
+  });
+
+  it("run_subtitle_clean needs exactly one target", async () => {
+    for (const args of [{}, { all: false }, { subtitle_id: 41, title_id: 7 }, { found: true }]) {
+      const res = await tools.get("run_subtitle_clean")!(args);
+      expect(res.isError).toBe(true);
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("sync_subtitle surfaces a refusal for a file that was already there", async () => {
@@ -341,6 +381,7 @@ describe("subtitle tools", () => {
       "list_subtitle_languages",
       "list_subtitle_sites",
       "list_title_subtitles",
+      "run_subtitle_clean",
       "search_missing_subtitles",
       "search_subtitles",
       "set_subtitle_wish",

@@ -11,6 +11,7 @@ import { registerProviderTools } from "./tools/providers.js";
 import { registerSettingsTools } from "./tools/settings.js";
 import { registerSystemTools } from "./tools/system.js";
 import { registerDiscoverTools } from "./tools/discover.js";
+import { registerCleanupTools } from "./tools/cleanup.js";
 
 export function createServer(client: HolyArrsClient): McpServer {
   const server = new McpServer({ name: "holyarrs-mcp", version: "0.1.0" });
@@ -25,5 +26,6 @@ export function createServer(client: HolyArrsClient): McpServer {
   registerSettingsTools(server, client);
   registerSystemTools(server, client);
   registerDiscoverTools(server, client);
+  registerCleanupTools(server, client);
   return server;
 }

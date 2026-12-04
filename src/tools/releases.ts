@@ -25,6 +25,7 @@ const releaseKeys = [
   "size",
   "seeders",
   "peers",
+  "files",
   "published_at",
   "state",
   "found_by",
@@ -140,7 +141,7 @@ const kind = z.enum(["movie", "show", "artist"]).optional().describe("Only this 
 export function registerReleaseTools(server: McpServer, client: HolyArrsClient) {
   server.tool(
     "search_title",
-    "Search the Sources now for releases of a title; returns job_ids for list_searches. The best passing release is sent to a Downloader unless choose is false, which only judges and stores releases for list_releases and choose_release. slot_id, item_id, season or album_id narrow it, else every Slot that is looking is searched.",
+    "Search the Sources now for releases of a title; returns job_ids for list_searches. The best passing release is sent to a Downloader unless choose is false, which only judges and stores releases for list_releases and choose_release. slot_id, item_id, season or album_id narrow it, else every Slot that is looking is searched. words (movies and shows, choose false only) searches typed words instead of the title.",
     {
       id: id.describe("Title id"),
       slot_id: ref.optional().describe("Only this Slot"),
@@ -148,11 +149,15 @@ export function registerReleaseTools(server: McpServer, client: HolyArrsClient) 
       season: z.number().optional().describe("Shows: only this season (0 is specials)"),
       album_id: ref.optional().describe("Artists: only this album"),
       choose: z.boolean().optional().describe("false: only judge and store (default true)"),
+      words: z.string().min(3).max(120).optional().describe("Search these words instead"),
     },
     WRITE,
-    async ({ id, slot_id, item_id, season, album_id, choose }) => {
+    async ({ id, slot_id, item_id, season, album_id, choose, words }) => {
       try {
-        const body = pruneUndefined({ slot_id, item_id, season, album_id, choose });
+        if (words !== undefined && choose !== false) {
+          throw new Error("words need choose false");
+        }
+        const body = pruneUndefined({ slot_id, item_id, season, album_id, choose, words });
         return ok(await client.post(`/api/v1/titles/${id}/search`, body));
       } catch (e) {
         return err(e);
@@ -178,6 +183,20 @@ export function registerReleaseTools(server: McpServer, client: HolyArrsClient) 
         const qs = buildQS({ slot_id, item_id, season, album_id, limit });
         const data = await client.get(`/api/v1/titles/${id}/releases${qs}`);
         return ok(summarizeIn(data, "releases", summarizeRelease, detailed));
+      } catch (e) {
+        return err(e);
+      }
+    },
+  );
+
+  server.tool(
+    "list_release_files",
+    "List the files inside a torrent release before choosing it: path and size, biggest first (up to 500) and the total. With no list, reason says why (usenet, magnet, grab_limit, key_changed, unreadable, not_torrent). Reads the .torrent from its Source; skipped (grab_limit) where that would use up a grab.",
+    { id: id.describe("Release id from list_releases") },
+    READ,
+    async ({ id }) => {
+      try {
+        return ok(await client.get(`/api/v1/release-files/${id}`));
       } catch (e) {
         return err(e);
       }

@@ -300,6 +300,19 @@ describe("episode and album tools", () => {
     expect(callAt(mockFetch, 1).body).toEqual({ keep_up_to_date: false });
   });
 
+  it("set_episode_kept_up_to_date can choose for one Version, or let it follow again", async () => {
+    mockFetch.mockResolvedValue(mockJson({ id: 502, slots: [{ id: 9002, version_id: 21 }] }));
+    const tool = tools.get("set_episode_kept_up_to_date")!;
+    await tool({ id: 502, keep_up_to_date: false, version_id: 21 });
+    expect(callAt(mockFetch, 0).body).toEqual({ keep_up_to_date: false, version_id: 21 });
+    await tool({ id: 502, keep_up_to_date: null, version_id: 21 });
+    expect(callAt(mockFetch, 1).body).toEqual({ keep_up_to_date: null, version_id: 21 });
+
+    const res = await tool({ id: 502, keep_up_to_date: null });
+    expect(res.isError).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("list_episode_groups returns the orders and the chosen one", async () => {
     const groups = {
       groups: [{ id: "g1", name: "Production order", type: 6, seasons: 2, episodes: 19 }],
@@ -407,6 +420,32 @@ describe("episode and album tools", () => {
     const res = await tools.get("update_album")!({ id: 31 });
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain("keep_up_to_date");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("update_album includes, keeps an edition and links a folder", async () => {
+    mockFetch.mockResolvedValue(mockJson(ALBUMS.albums[0]));
+    const tool = tools.get("update_album")!;
+    await tool({ id: 31, include: true });
+    expect(callAt(mockFetch, 0).body).toEqual({ include: true });
+    await tool({ id: 31, keep_edition: 303 });
+    expect(callAt(mockFetch, 1).body).toEqual({ keep_edition: 303 });
+    await tool({ id: 31, folder: "Geogaddi (2002)", dry_run: true });
+    expect(callAt(mockFetch, 2).body).toEqual({ folder: "Geogaddi (2002)", dry_run: true });
+    await tool({ id: 31, folder: "", dry_run: true });
+    expect(callAt(mockFetch, 3).body).toEqual({ folder: "", dry_run: true });
+  });
+
+  it("update_album refuses mixes the server would refuse", async () => {
+    const tool = tools.get("update_album")!;
+    for (const args of [
+      { id: 31, include: false },
+      { id: 31, dry_run: true },
+      { id: 31, keep_edition: 303, keep_up_to_date: true },
+      { id: 31, folder: "x", dry_run: true, pressing_id: 302 },
+    ]) {
+      expect((await tool(args)).isError, JSON.stringify(args)).toBe(true);
+    }
     expect(mockFetch).not.toHaveBeenCalled();
   });
 

@@ -8,6 +8,7 @@ import {
   pruneUndefined,
   summarizeIn,
   id,
+  DESTRUCTIVE,
   READ,
   UPDATE,
   WRITE,
@@ -205,6 +206,11 @@ function summarizeHeld(h: Record<string, unknown>) {
 }
 
 const previewLimit = z.number().int().min(1).optional().describe("Steps to list (default 100)");
+const renameTitles = z
+  .array(id)
+  .min(1)
+  .optional()
+  .describe("Only these titles (default the whole Library)");
 
 export function registerActivityTools(server: McpServer, client: HolyArrsClient) {
   server.tool(
@@ -383,12 +389,15 @@ export function registerActivityTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "preview_rename_library",
-    "Preview renaming the whole Library under the naming settings: old and new path (from, to) or a skip reason per file. Changes nothing. Step one of two: pass the plan_hash to rename_library.",
-    { limit: previewLimit },
+    "Preview renaming the whole Library, or title_ids, under the naming settings: old and new path (from, to) or a skip reason per file. Changes nothing. Step one of two: pass the plan_hash to rename_library with the same title_ids.",
+    { title_ids: renameTitles, limit: previewLimit },
     READ,
-    async ({ limit }) => {
+    async ({ title_ids, limit }) => {
       try {
-        return ok(summarizeRename(await client.get("/api/v1/rename"), limit ?? 100));
+        const data = title_ids
+          ? await client.post("/api/v1/rename/preview", { title_ids })
+          : await client.get("/api/v1/rename");
+        return ok(summarizeRename(data, limit ?? 100));
       } catch (e) {
         return err(e);
       }
@@ -397,12 +406,12 @@ export function registerActivityTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "rename_library",
-    "Rename every file the Library preview showed. Step two of two: call preview_rename_library first and pass its plan_hash. Queues a rename Job (answers job_id); it renames nothing and fails with plan_changed if the plan changed.",
-    { plan_hash: planHash },
+    "Rename every file the Library preview showed. Step two of two: call preview_rename_library first and pass its plan_hash and the same title_ids. Queues a rename Job (answers job_id); it renames nothing and fails with plan_changed if the plan changed.",
+    { plan_hash: planHash, title_ids: renameTitles },
     WRITE,
-    async ({ plan_hash }) => {
+    async ({ plan_hash, title_ids }) => {
       try {
-        return ok(await client.post("/api/v1/rename", { plan_hash }));
+        return ok(await client.post("/api/v1/rename", pruneUndefined({ plan_hash, title_ids })));
       } catch (e) {
         return err(e);
       }
@@ -445,7 +454,7 @@ export function registerActivityTools(server: McpServer, client: HolyArrsClient)
 
   server.tool(
     "list_holding",
-    "List deleted files that can still be restored from the holding folders, newest first; id goes to restore_from_holding.",
+    "List deleted files that can still be restored from the holding folders, newest first; id goes to restore_from_holding and delete_from_holding.",
     { title_id: id.optional().describe("Only this title"), detailed: detailedParam },
     READ,
     async ({ title_id, detailed }) => {
@@ -480,6 +489,23 @@ export function registerActivityTools(server: McpServer, client: HolyArrsClient)
     async ({ ids, how }) => {
       try {
         return ok(await client.post("/api/v1/holding/restore", pruneUndefined({ ids, how })));
+      } catch (e) {
+        return err(e);
+      }
+    },
+  );
+
+  server.tool(
+    "delete_from_holding",
+    "DESTRUCTIVE: delete files from the holding folders for good, before their keep time is over. Cannot be undone; nothing can restore them afterwards. Owner only. Returns a result per file.",
+    {
+      ids: z.array(id).min(1).max(5000).describe("File ids from list_holding"),
+      confirm: z.literal(true).describe("Must be true: the files are gone for good"),
+    },
+    DESTRUCTIVE,
+    async ({ ids }) => {
+      try {
+        return ok(await client.post("/api/v1/holding/delete", { ids }));
       } catch (e) {
         return err(e);
       }

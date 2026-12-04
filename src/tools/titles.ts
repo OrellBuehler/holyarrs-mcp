@@ -109,6 +109,7 @@ const MOVIE_LOOKUP_KEYS = [
   "ids",
   "title_id",
   "never_add",
+  "owned_on",
   "has_4k",
   "hidden",
   "ask",
@@ -130,6 +131,8 @@ const SHOW_LOOKUP_KEYS = [
   "ids",
   "title_id",
   "never_add",
+  "owned_on",
+  "copies",
   "hidden",
   "ask",
   "status",
@@ -185,6 +188,7 @@ const addCommon = {
   keep_up_to_date: z.boolean().optional().describe("false adds it without fetching anything"),
   library_folder_id: ref.optional().describe("Library folder id"),
   pick_rules_id: ref.optional().describe("Pick rules id"),
+  tags: z.array(z.string()).optional().describe("Tags to set"),
 };
 
 const lookupDetailed = z.boolean().optional().describe("Raw entries (large)");
@@ -310,6 +314,10 @@ export function registerTitleTools(server: McpServer, client: HolyArrsClient) {
       external_id: z.string().describe("Id from lookup_show, e.g. tmdb:1399"),
       ...addCommon,
       seasons: z.enum(seasonChoices).optional().describe("Seasons to keep up to date"),
+      season_numbers: z
+        .array(z.number().int().min(0))
+        .optional()
+        .describe("Keep only these seasons up to date (0: specials); wins over seasons"),
       new_seasons: z.enum(newSeasons).optional().describe("Keep seasons added later"),
       search_on_add: z.boolean().optional().describe("Search right after adding"),
     },
@@ -522,6 +530,40 @@ export function registerTitleTools(server: McpServer, client: HolyArrsClient) {
     async ({ id, version_id }) => {
       try {
         return ok(await client.delete(`/api/v1/titles/${id}/versions/${version_id}`));
+      } catch (e) {
+        return err(e);
+      }
+    },
+  );
+
+  server.tool(
+    "list_version_folders",
+    "For a Version whose files went missing because its folder was renamed on disk: list folders it may now be in (found = missing files there) and the missing count. Pick one for set_version_folder.",
+    { id: titleId, version_id: id.describe("Version id (get_title)") },
+    READ,
+    async ({ id, version_id }) => {
+      try {
+        return ok(await client.get(`/api/v1/titles/${id}/versions/${version_id}/relink`));
+      } catch (e) {
+        return err(e);
+      }
+    },
+  );
+
+  server.tool(
+    "set_version_folder",
+    "Point a Version at the folder it was renamed to on disk, then scan the title again. Moves and deletes nothing.",
+    {
+      id: titleId,
+      version_id: id.describe("Version id (get_title)"),
+      folder: z.string().min(1).describe("Folder name inside the Library folder"),
+    },
+    UPDATE,
+    async ({ id, version_id, folder }) => {
+      try {
+        return ok(
+          await client.post(`/api/v1/titles/${id}/versions/${version_id}/relink`, { folder }),
+        );
       } catch (e) {
         return err(e);
       }
