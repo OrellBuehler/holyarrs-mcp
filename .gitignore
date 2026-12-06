@@ -1,6 +1,9 @@
-node_modules/
-dist/
-coverage/
+target/
+binaries/
+*.tgz
 *.log
 .env
 .env.*
+!.env.example
+node_modules/
+dist/
