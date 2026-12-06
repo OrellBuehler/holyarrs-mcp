@@ -1,0 +1,27 @@
+[package]
+name = "holyarrs-mcp"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "Model Context Protocol server for HolyArrs"
+repository = "https://github.com/OrellBuehler/holyarrs-mcp"
+
+[dependencies]
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "time"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "deflate"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+url = "2"
+hyper = { version = "1", default-features = false, features = ["http1"] }
+
+[dev-dependencies]
+wiremock = "0.6"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
