@@ -2,7 +2,6 @@
 
 [![npm](https://img.shields.io/npm/v/@orellbuehler/holyarrs-mcp.svg)](https://www.npmjs.com/package/@orellbuehler/holyarrs-mcp)
 [![CI](https://github.com/OrellBuehler/holyarrs-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/OrellBuehler/holyarrs-mcp/actions/workflows/ci.yml)
-[![node](https://img.shields.io/node/v/@orellbuehler/holyarrs-mcp.svg)](https://nodejs.org)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 A [Model Context Protocol](https://modelcontextprotocol.io/) server that gives AI agents access to
@@ -22,7 +21,7 @@ Point Claude (or any MCP client) at it and the agent can:
 - **Explain itself** — history per title, episode or album, jobs, schedules, health checks, disk
   space, Source and Downloader tests, and the app log.
 
-181 tools, zero install (`npx`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
+181 tools, a single native binary (via `npx`, a prebuilt download or `cargo install`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
 client.
 
 > HolyArrs also has a small built-in MCP endpoint (`/api/v1/mcp`, behind the `ai_apps` feature,
@@ -45,6 +44,10 @@ client.
 
 ## Install
 
+The server is a single native binary. Pick one of three ways to get it.
+
+**npx** (needs Node 18 or newer; the npm package bundles the binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64):
+
 ```bash
 claude mcp add holyarrs \
   --env HOLYARRS_URL=http://holyarrs.local:6262 \
@@ -53,7 +56,26 @@ claude mcp add holyarrs \
 ```
 
 For any other MCP client, run `npx -y @orellbuehler/holyarrs-mcp` with `HOLYARRS_URL` and
-`HOLYARRS_API_KEY` set in the environment. Requires Node.js 22+.
+`HOLYARRS_API_KEY` set in the environment.
+
+**Prebuilt binary:** download `holyarrs-mcp-<platform>` (`.exe` on Windows; platforms are `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`, `win32-x64`) from the [GitHub Releases](https://github.com/OrellBuehler/holyarrs-mcp/releases) page, check it against `SHA256SUMS` (`sha256sum -c --ignore-missing SHA256SUMS`), make it executable (`chmod +x`) and register its path:
+
+```bash
+claude mcp add holyarrs \
+  --env HOLYARRS_URL=http://holyarrs.local:6262 \
+  --env HOLYARRS_API_KEY=hak_your-key \
+  -- /path/to/holyarrs-mcp
+```
+
+In a JSON config, set `"command"` to the binary's path and leave `"args"` out.
+
+**From source** (needs Rust 1.85 or newer):
+
+```bash
+cargo install --git https://github.com/OrellBuehler/holyarrs-mcp
+```
+
+This puts `holyarrs-mcp` in `~/.cargo/bin`.
 
 ## Getting an API key
 
@@ -281,13 +303,11 @@ Claude Desktop uses the same shape in `claude_desktop_config.json`.
 ## Development
 
 ```bash
-npm install
-npm test              # vitest
-npm run lint          # eslint
-npm run typecheck     # tsc --noEmit
-npm run format:check  # prettier
-npm run build         # tsc -> dist/
-npm run spec:update   # refetch holyarrs-openapi.json from the HolyArrs repo
+cargo build --release   # target/release/holyarrs-mcp
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+scripts/update-openapi.sh   # refetch holyarrs-openapi.json from the HolyArrs repo
 ```
 
 `holyarrs-openapi.json` is the vendored HolyArrs API description used as the reference when adding
