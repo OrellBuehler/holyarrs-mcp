@@ -3,8 +3,47 @@ use serde_json::Value;
 pub fn parse(text: &str) -> Result<Value, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(v) => Ok(v),
-        Err(e) => Err(v8_message(text).unwrap_or_else(|| e.to_string())),
+        Err(e) => match v8_message(text) {
+            Some(m) => Err(m),
+            None => match serde_json::from_str::<Value>(&null_overflowing_numbers(text)) {
+                Ok(v) => Ok(v),
+                Err(_) => Err(e.to_string()),
+            },
+        },
     }
+}
+
+fn null_overflowing_numbers(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut copied = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i += 1;
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = i;
+                while i < b.len() && matches!(b[i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
+                {
+                    i += 1;
+                }
+                if text[start..i].parse::<f64>().is_ok_and(f64::is_infinite) {
+                    out.push_str(&text[copied..start]);
+                    out.push_str("null");
+                    copied = i;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    out.push_str(&text[copied.min(text.len())..]);
+    out
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -347,5 +386,14 @@ mod tests {
     #[test]
     fn parses_valid_documents() {
         assert_eq!(parse("{\"a\": [1, 2.5, null]}").unwrap()["a"][1], 2.5);
+    }
+
+    #[test]
+    fn nulls_numbers_that_overflow_to_infinity() {
+        let v = parse("{\"a\":1e400,\"b\":\"1e400\",\"c\":[-1e999,3]}").unwrap();
+        assert_eq!(v["a"], Value::Null);
+        assert_eq!(v["b"], "1e400");
+        assert_eq!(v["c"][0], Value::Null);
+        assert_eq!(v["c"][1], 3);
     }
 }
