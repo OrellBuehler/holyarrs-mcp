@@ -250,14 +250,14 @@ impl S {
                 m.insert("enum".into(), json!(values));
             }
             Kind::Array { item, min, max } => {
-                m.insert("type".into(), json!("array"));
-                m.insert("items".into(), item.json());
                 if let Some(n) = min {
                     m.insert("minItems".into(), json!(n));
                 }
                 if let Some(n) = max {
                     m.insert("maxItems".into(), json!(n));
                 }
+                m.insert("type".into(), json!("array"));
+                m.insert("items".into(), item.json());
             }
             Kind::Object(fields) => {
                 m.insert("type".into(), json!("object"));
@@ -379,9 +379,11 @@ impl S {
                 pattern,
             } => {
                 let Value::String(s) = value else {
-                    return self.fail(path, issues, self.type_error(Some(value)));
+                    let failed = self.fail(path, issues, self.type_error(Some(value)));
+                    size_issues(value, *min, *max, path, issues);
+                    return failed;
                 };
-                let len = s.encode_utf16().count();
+                let len = s.chars().count();
                 let mut ok = true;
                 if let Some(n) = exact {
                     if len < *n {
@@ -515,8 +517,20 @@ impl S {
             },
             Kind::Array { item, min, max } => {
                 let Value::Array(items) = value else {
-                    return self.fail(path, issues, self.type_error(Some(value)));
+                    let failed = self.fail(path, issues, self.type_error(Some(value)));
+                    size_issues(value, *min, *max, path, issues);
+                    return failed;
                 };
+                if let Some(n) = max {
+                    if items.len() > *n {
+                        add(
+                            path,
+                            issues,
+                            format!("Too big: expected array to have <={n} items"),
+                        );
+                        return None;
+                    }
+                }
                 let mut ok = true;
                 if let Some(n) = min {
                     if items.len() < *n {
@@ -525,16 +539,6 @@ impl S {
                             path,
                             issues,
                             format!("Too small: expected array to have >={n} items"),
-                        );
-                    }
-                }
-                if let Some(n) = max {
-                    if items.len() > *n {
-                        ok = false;
-                        add(
-                            path,
-                            issues,
-                            format!("Too big: expected array to have <={n} items"),
                         );
                     }
                 }
@@ -565,7 +569,11 @@ impl S {
                 (issues.len() == before).then(|| Value::Object(out))
             }
             Kind::Record => match value {
-                Value::Object(_) => Some(normalize(value)),
+                Value::Object(m) => {
+                    let mut kept = m.clone();
+                    kept.shift_remove("__proto__");
+                    Some(normalize(&Value::Object(kept)))
+                }
                 _ => self.fail(path, issues, self.type_error(Some(value))),
             },
         }
@@ -601,6 +609,48 @@ impl S {
     fn fail(&self, path: &[String], issues: &mut Vec<String>, msg: String) -> Option<Value> {
         add(path, issues, msg);
         None
+    }
+}
+
+fn size_issues(
+    value: &Value,
+    min: Option<usize>,
+    max: Option<usize>,
+    path: &[String],
+    issues: &mut Vec<String>,
+) {
+    let (len, origin) = match value {
+        Value::String(s) => (Some(s.chars().count() as f64), "string"),
+        Value::Array(a) => (Some(a.len() as f64), "array"),
+        Value::Object(m) => match m.get("length") {
+            None | Some(Value::Null) => return,
+            Some(Value::Number(n)) => (n.as_f64(), "unknown"),
+            Some(_) => (None, "unknown"),
+        },
+        _ => return,
+    };
+    let noun = |n: usize, op: &str| match origin {
+        "string" => format!("to have {op}{n} characters"),
+        "array" => format!("to have {op}{n} items"),
+        _ => format!("to be {op}{n}"),
+    };
+    if let Some(n) = min {
+        if !len.is_some_and(|l| l >= n as f64) {
+            add(
+                path,
+                issues,
+                format!("Too small: expected {origin} {}", noun(n, ">=")),
+            );
+        }
+    }
+    if let Some(n) = max {
+        if !len.is_some_and(|l| l <= n as f64) {
+            add(
+                path,
+                issues,
+                format!("Too big: expected {origin} {}", noun(n, "<=")),
+            );
+        }
     }
 }
 
@@ -812,6 +862,42 @@ mod tests {
         assert_eq!(
             out,
             json!({"b": "abc", "k": {"z": 1}, "j": false, "m": [{"x": "y"}]})
+        );
+    }
+
+    #[test]
+    fn follows_zod_for_size_checks_on_wrongly_typed_values() {
+        let s = object(vec![
+            ("name", string().min(2).max(3).optional()),
+            ("list", array(string()).min(1).max(2).optional()),
+        ]);
+        let err = |v: Value| s.parse(Some(&v)).unwrap_err();
+        assert_eq!(
+            err(json!({"list": "abcd"})),
+            "Invalid input: expected array, received string at list\nToo big: expected string to have <=2 characters at list"
+        );
+        assert_eq!(
+            err(json!({"name": []})),
+            "Invalid input: expected string, received array at name\nToo small: expected array to have >=2 items at name"
+        );
+        assert_eq!(
+            err(json!({"name": {"length": 9}})),
+            "Invalid input: expected string, received object at name\nToo big: expected unknown to be <=3 at name"
+        );
+        assert_eq!(
+            err(json!({"list": ["a", 1, 2]})),
+            "Too big: expected array to have <=2 items at list"
+        );
+        assert_eq!(
+            err(json!({"name": "\u{1f389}\u{1f389}\u{1f389}\u{1f389}"})),
+            "Too big: expected string to have <=3 characters at name"
+        );
+        assert!(s
+            .parse(Some(&json!({"name": "\u{1f389}\u{1f389}"})))
+            .is_ok());
+        assert_eq!(
+            record().parse(Some(&json!({"a": 1}))).unwrap(),
+            json!({"a": 1})
         );
     }
 }
