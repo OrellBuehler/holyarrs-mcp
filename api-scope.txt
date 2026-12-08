@@ -185,6 +185,18 @@ POST /api/v1/titles/{id}/seasons/{number}/pack-next
 POST /api/v1/titles/{id}/versions/{vid}/adopt
 GET /api/v1/trash/profiles
 DELETE /api/v1/turned-down
+POST /api/v1/library/stats/check
+GET /api/v1/storage
+POST /api/v1/storage/clear
+POST /api/v1/storage/compact
+PUT /api/v1/storage/limits
+GET /api/v1/storage-groups
+POST /api/v1/storage-groups
+PUT /api/v1/storage-groups
+GET /api/v1/storage-groups/place
+DELETE /api/v1/storage-groups/{id}
+PUT /api/v1/storage-groups/{id}
+POST /api/v1/subtitles/{id}/sync/undo
 
 [spec gaps]
 find_titles: GET /api/v1/search has no query parameter q
