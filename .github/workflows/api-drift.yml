@@ -1,0 +1,97 @@
+name: API drift
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-drift
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: List the endpoints the tools use
+        env:
+          HOLYARRS_ENDPOINT_LOG: ${{ runner.temp }}/requests.log
+        run: |
+          cargo +stable test --locked
+          python3 scripts/api-contract.py --log "$RUNNER_TEMP/requests.log" --out "$RUNNER_TEMP/endpoints.json"
+
+      - name: Fetch the latest release and main specs
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          LATEST="$(gh release view -R HolyArrs/HolyArrs --json tagName -q .tagName)"
+          PINNED="$(tr -d '[:space:]' < holyarrs-openapi.version)"
+          raw=https://raw.githubusercontent.com/HolyArrs/HolyArrs
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/latest.json" "$raw/$LATEST/app/backend/cmd/holyarrs/openapi.json"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/main.json" "$raw/main/app/backend/cmd/holyarrs/openapi.json"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "pinned=$PINNED" >> "$GITHUB_OUTPUT"
+          if [ "$LATEST" != "$PINNED" ]; then
+            echo "newer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "newer=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compare
+        id: drift
+        env:
+          LATEST: ${{ steps.upstream.outputs.latest }}
+          PINNED: ${{ steps.upstream.outputs.pinned }}
+        run: |
+          python3 scripts/api-drift.py \
+            --pinned holyarrs-openapi.json --pinned-label "$PINNED" \
+            --compare "$RUNNER_TEMP/latest.json" --compare-label "latest release $LATEST" \
+            --compare "$RUNNER_TEMP/main.json" --compare-label "upstream main" \
+            --used "$RUNNER_TEMP/endpoints.json" \
+            --out "$RUNNER_TEMP/drift.md" --github-output "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/drift.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update the drift issue
+        if: steps.upstream.outputs.newer == 'true' || steps.drift.outputs.surface_changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LATEST: ${{ steps.upstream.outputs.latest }}
+          PINNED: ${{ steps.upstream.outputs.pinned }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create api-drift --color D42D24 --description "HolyArrs API changed upstream" --force > /dev/null
+          {
+            echo "The tools are pinned to HolyArrs $PINNED; the latest release is $LATEST."
+            echo
+            echo "To move to it: \`scripts/update-openapi.sh $LATEST\`, then \`scripts/check-api.sh\`: give every new operation a tool or a line in \`api-scope.txt\` and adapt the tools whose operations changed."
+            echo
+            cat "$RUNNER_TEMP/drift.md"
+            echo
+            echo "Last checked by $RUN_URL"
+          } > "$RUNNER_TEMP/issue.md"
+          if [ "$(wc -c < "$RUNNER_TEMP/issue.md")" -gt 60000 ]; then
+            head -c 60000 "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/issue.cut"
+            printf '\n\n(cut, the full report is in the run summary: %s)\n' "$RUN_URL" >> "$RUNNER_TEMP/issue.cut"
+            mv "$RUNNER_TEMP/issue.cut" "$RUNNER_TEMP/issue.md"
+          fi
+          number="$(gh issue list --label api-drift --state open --json number -q '.[0].number')"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --title "HolyArrs API drift ($PINNED → $LATEST)" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "HolyArrs API drift ($PINNED → $LATEST)" --label api-drift --body-file "$RUNNER_TEMP/issue.md"
+          fi
