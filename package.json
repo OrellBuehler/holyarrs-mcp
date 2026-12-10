@@ -1,6 +1,6 @@
 {
   "name": "@orellbuehler/holyarrs-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Model Context Protocol server for HolyArrs: library, shows, music, searches, releases, downloads, requests, subtitles, sources and system health.",
   "bin": {
     "holyarrs-mcp": "bin/holyarrs-mcp.js"
