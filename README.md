@@ -307,11 +307,14 @@ cargo build --release   # target/release/holyarrs-mcp
 cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-scripts/update-openapi.sh   # refetch holyarrs-openapi.json from the HolyArrs repo
+scripts/check-api.sh        # tests, then every tool endpoint against the spec and api-scope.txt
+scripts/update-openapi.sh   # move holyarrs-openapi.json to the latest HolyArrs release (or a tag)
 ```
 
-`holyarrs-openapi.json` is the vendored HolyArrs API description used as the reference when adding
-tools.
+`holyarrs-openapi.json` is the API description of the HolyArrs release named in
+`holyarrs-openapi.version`. CI checks that every request a tool makes exists in it and that every
+operation has a tool or a line in `api-scope.txt`; a weekly workflow compares it with the latest
+HolyArrs release and opens an `api-drift` issue when something changed.
 
 ## License
 

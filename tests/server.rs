@@ -225,6 +225,7 @@ async fn registers_every_tool_group_without_name_collisions() {
 async fn registers_the_tools_in_the_documented_order() {
     let (_s, r) = registry().await;
     assert_eq!(r.names(), TOOL_NAMES.to_vec());
+    log_tools(&TOOL_NAMES.map(String::from));
 }
 
 #[tokio::test]

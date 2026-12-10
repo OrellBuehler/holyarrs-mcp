@@ -1,0 +1,214 @@
+[out of scope]
+/api/v1/auth/*
+/api/v1/users*
+/api/v1/account/*
+/api/v1/my/*
+/api/v1/ask-limits*
+/api/v1/backups*
+/api/v1/migrate*
+/api/v1/plugin*
+/api/v1/titles/{id}/plugin-sections
+/api/v1/data-packs*
+/api/v1/parts/*
+/api/v1/stages/*
+/api/v1/links/*
+/api/v1/app/*
+/api/v1/mcp
+/api/v1/ai/*
+/api/v1/settings/ai
+/api/v1/public/*
+/api/v1/support/bundle
+/api/v1/system/key-kit
+/api/v1/logs/download
+/api/v1/openapi.json
+/api/v1/live/interest
+/api/v1/settings/import-secrets
+/api/v1/settings/mdblist-key
+/api/v1/settings/trakt-*
+/api/v1/settings/old-app-api*
+/api/v1/settings/proxy
+/api/v1/settings/url-base
+PUT /api/v1/settings/metadata
+PUT /api/v1/settings/subtitles/translator
+POST /api/v1/sources
+PUT /api/v1/sources/{id}
+DELETE /api/v1/sources/{id}
+POST /api/v1/bridges*
+DELETE /api/v1/bridges/{id}
+POST /api/v1/downloaders
+PUT /api/v1/downloaders/{id}
+DELETE /api/v1/downloaders/{id}
+POST /api/v1/media-servers
+PUT /api/v1/media-servers/{id}
+DELETE /api/v1/media-servers/{id}
+POST /api/v1/alerts
+PUT /api/v1/alerts/{id}
+DELETE /api/v1/alerts/{id}
+POST /api/v1/subtitle-sites
+PUT /api/v1/subtitle-sites/{id}
+DELETE /api/v1/subtitle-sites/{id}
+
+[app screens]
+/api/v1/artwork/*
+/api/v1/albums/{id}/cover
+/api/v1/trailer/*
+/api/v1/explore/*
+/api/v1/home
+/api/v1/hidden*
+/api/v1/languages*
+/api/v1/music-trending*
+/api/v1/music/browse*
+/api/v1/music/genre*
+/api/v1/people/popular
+/api/v1/people/shelves*
+/api/v1/extras/{kind}/{id}
+/api/v1/wiki/{kind}/{id}
+/api/v1/settings/ui
+/api/v1/titles/{id}/files/{fid}/save
+
+[not covered yet]
+GET /api/v1/asks/{id}/parts
+POST /api/v1/collections/{id}/remove
+POST /api/v1/collections/{id}/remove/preview
+GET /api/v1/downloaders/{id}/attempts
+POST /api/v1/downloaders/{id}/attempts/{attemptID}/abandon
+POST /api/v1/downloaders/{id}/bulk
+GET /api/v1/downloaders/{id}/categories
+POST /api/v1/downloaders/{id}/category
+POST /api/v1/downloaders/{id}/items/{hash}/bottom
+GET /api/v1/downloaders/{id}/items/{hash}/detail
+POST /api/v1/downloaders/{id}/items/{hash}/down
+GET /api/v1/downloaders/{id}/items/{hash}/files
+PUT /api/v1/downloaders/{id}/items/{hash}/files
+POST /api/v1/downloaders/{id}/items/{hash}/pause
+POST /api/v1/downloaders/{id}/items/{hash}/priority
+POST /api/v1/downloaders/{id}/items/{hash}/reannounce
+POST /api/v1/downloaders/{id}/items/{hash}/recheck
+POST /api/v1/downloaders/{id}/items/{hash}/remove
+POST /api/v1/downloaders/{id}/items/{hash}/resume
+POST /api/v1/downloaders/{id}/items/{hash}/retry
+GET /api/v1/downloaders/{id}/items/{hash}/swarm
+POST /api/v1/downloaders/{id}/items/{hash}/top
+POST /api/v1/downloaders/{id}/items/{hash}/trackers
+PUT /api/v1/downloaders/{id}/items/{hash}/trackers
+POST /api/v1/downloaders/{id}/items/{hash}/trackers/remove
+POST /api/v1/downloaders/{id}/items/{hash}/up
+GET /api/v1/downloaders/{id}/items/{hash}/usenet
+POST /api/v1/downloaders/{id}/location
+POST /api/v1/downloaders/{id}/share-limits
+POST /api/v1/downloaders/{id}/slow-mode
+POST /api/v1/downloaders/{id}/speed-limits
+POST /api/v1/downloaders/{id}/torrents
+GET /api/v1/downloads
+GET /api/v1/downloads/{id}/detail
+GET /api/v1/downloads/{id}/files
+PUT /api/v1/downloads/{id}/files
+GET /api/v1/downloads/{id}/swarm
+GET /api/v1/downloads/{id}/usenet
+POST /api/v1/files/{id}/subtitles/choices
+POST /api/v1/files/{id}/subtitles/choose
+POST /api/v1/files/{id}/subtitles/translate
+DELETE /api/v1/held
+POST /api/v1/holding/clean
+POST /api/v1/library-folders
+DELETE /api/v1/library-folders/{id}
+PUT /api/v1/library-folders/{id}
+POST /api/v1/library-folders/{id}/adopt
+PUT /api/v1/library-folders/{id}/path
+GET /api/v1/library/copies
+POST /api/v1/library/copies/search
+POST /api/v1/library/copies/search/preview
+GET /api/v1/library/search
+GET /api/v1/library/stats
+GET /api/v1/library/stats/watched
+GET /api/v1/library/unmatched-music
+GET /api/v1/library/watched-by-anyone
+GET /api/v1/library/watched-cleanup
+POST /api/v1/manual-import/folders
+GET /api/v1/media-servers/{id}/libraries
+PUT /api/v1/media-servers/{id}/libraries
+PUT /api/v1/media-servers/{id}/owned
+DELETE /api/v1/metadata/album/{mbid}/follow
+GET /api/v1/metadata/album/{mbid}/follow
+PUT /api/v1/metadata/album/{mbid}/follow
+DELETE /api/v1/metadata/movie/{tmdb_id}/follow
+GET /api/v1/metadata/movie/{tmdb_id}/follow
+PUT /api/v1/metadata/movie/{tmdb_id}/follow
+GET /api/v1/metadata/search
+DELETE /api/v1/metadata/show/{tmdb_id}/follow
+GET /api/v1/metadata/show/{tmdb_id}/follow
+PUT /api/v1/metadata/show/{tmdb_id}/follow
+GET /api/v1/metadata/{kind}/{tmdb_id}/anime
+GET /api/v1/metadata/{kind}/{tmdb_id}/more-from
+GET /api/v1/metadata/{kind}/{tmdb_id}/reviews
+GET /api/v1/music/albums/{mbid}
+GET /api/v1/music/artists/{mbid}
+POST /api/v1/outside-lists
+DELETE /api/v1/outside-lists/{id}
+PUT /api/v1/outside-lists/{id}
+POST /api/v1/people/{id}/movies/review
+POST /api/v1/pick-rules/{id}/trash
+POST /api/v1/releases/check
+GET /api/v1/releases/check/{id}
+POST /api/v1/releases/check/{id}/pick
+GET /api/v1/settings/alerts
+PUT /api/v1/settings/alerts
+GET /api/v1/settings/asks/plex-friends
+GET /api/v1/settings/asks/streaming-cleanup
+POST /api/v1/settings/asks/streaming-cleanup
+GET /api/v1/settings/default-tracks
+PUT /api/v1/settings/default-tracks
+GET /api/v1/settings/hands-off
+PUT /api/v1/settings/hands-off
+GET /api/v1/settings/import-folders
+PUT /api/v1/settings/import-folders
+GET /api/v1/settings/metadata
+POST /api/v1/settings/metadata/test
+GET /api/v1/settings/plex-labels
+PUT /api/v1/settings/plex-labels
+POST /api/v1/settings/plex-labels/run
+GET /api/v1/settings/subtitles/translator
+POST /api/v1/settings/subtitles/translator/test
+GET /api/v1/settings/watch-history
+PUT /api/v1/settings/watch-history
+GET /api/v1/subtitle-sites/kinds
+GET /api/v1/titles/owned
+PUT /api/v1/titles/{id}/files/{fid}/choices
+POST /api/v1/titles/{id}/files/{fid}/keep-and-add
+GET /api/v1/titles/{id}/follow
+GET /api/v1/titles/{id}/leftovers
+POST /api/v1/titles/{id}/leftovers/match
+POST /api/v1/titles/{id}/leftovers/unmatch
+PUT /api/v1/titles/{id}/leftovers/{fid}
+GET /api/v1/titles/{id}/people
+POST /api/v1/titles/{id}/seasons/{number}/pack-next
+POST /api/v1/titles/{id}/versions/{vid}/adopt
+GET /api/v1/trash/profiles
+DELETE /api/v1/turned-down
+POST /api/v1/library/stats/check
+GET /api/v1/storage
+POST /api/v1/storage/clear
+POST /api/v1/storage/compact
+PUT /api/v1/storage/limits
+GET /api/v1/storage-groups
+POST /api/v1/storage-groups
+PUT /api/v1/storage-groups
+GET /api/v1/storage-groups/place
+DELETE /api/v1/storage-groups/{id}
+PUT /api/v1/storage-groups/{id}
+POST /api/v1/subtitles/{id}/sync/undo
+
+[spec gaps]
+find_titles: GET /api/v1/search has no query parameter q
+get_new_releases: GET /api/v1/discover has no query parameter kind
+get_new_releases: GET /api/v1/discover has no query parameter row
+get_person: GET /api/v1/people/{id} has no query parameter sort
+get_similar_titles: GET /api/v1/discover has no query parameter id
+get_similar_titles: GET /api/v1/discover has no query parameter row
+get_title_points: GET /api/v1/titles/{id}/points has no query parameter slot
+get_trending: GET /api/v1/discover has no query parameter kind
+get_trending: GET /api/v1/discover has no query parameter row
+list_holding: GET /api/v1/holding has no query parameter title_id
+list_requests: GET /api/v1/asks has no query parameter offset
+list_watch_services: GET /api/v1/watch-services has no query parameter region
+run_health_checks: POST /api/v1/health/checks/run has no query parameter only

@@ -21,7 +21,8 @@ cargo test                                   # all unit and integration tests
 cargo fmt --check                            # cargo fmt to fix
 cargo clippy --all-targets -- -D warnings
 scripts/check-npm-package.sh                 # needs binaries/linux-x64/holyarrs-mcp (see below)
-scripts/update-openapi.sh                    # refresh holyarrs-openapi.json from the HolyArrs repo
+scripts/check-api.sh                         # cargo test, then tool endpoints vs the spec and api-scope.txt
+scripts/update-openapi.sh [tag]              # move holyarrs-openapi.json to a HolyArrs release (default: latest)
 ```
 
 Run a single test file or pattern:
@@ -85,9 +86,29 @@ with `rmcp`. Every tool goes through the one REST client.
 - **`src/tools/*.rs`** - one module per area, each exporting `register(&mut Registry)`: `titles`,
   `episodes`, `releases`, `downloads`, `requests`, `activity`, `subtitles`, `providers`, `settings`,
   `system`, `discover`, `cleanup`. Shared schema pieces are in `src/tools/shared.rs`.
-- **`holyarrs-openapi.json`** - vendored copy of the HolyArrs OpenAPI description. Reference only,
-  not used at runtime, and incomplete in places: the Go handlers in the HolyArrs repo
+- **`holyarrs-openapi.json`** - byte for byte the OpenAPI description of the HolyArrs release named
+  in `holyarrs-openapi.version` (CI checks it with `scripts/check-openapi.sh`). Not used at runtime,
+  and incomplete in places: the Go handlers in the HolyArrs repo
   (`app/backend/internal/**/routes*.go`) are the truth for params, bodies and whether a PUT is partial.
+
+## API coverage and drift
+
+- With `HOLYARRS_ENDPOINT_LOG` set, the test harness (`Env::call`) logs every request a tool makes.
+  `scripts/api-contract.py` matches that log against the spec and fails for a request that is not in
+  the spec, a deprecated operation, a query parameter the spec does not list, a tool no test calls,
+  and a spec operation that has neither a tool nor a line in `api-scope.txt`. CI runs it after the
+  tests; locally run `scripts/check-api.sh`.
+- `api-scope.txt` accounts for every operation without a tool: `[out of scope]`, `[app screens]`
+  (data only the web app needs) and `[not covered yet]` (the backlog; remove a line when a tool
+  covers it). A line is `[METHOD ]path`, `*` matches anything. `[spec gaps]` holds the exact problem
+  lines that are the spec's fault (a query parameter the handler reads but the spec omits). Stale
+  lines fail.
+- `api-drift.yml` runs weekly and on demand: it compares the pinned spec with the latest release and
+  upstream `main` (`scripts/api-drift.py`) and opens or updates the `api-drift` issue when a newer
+  release exists or an operation the tools use changed.
+- To move to a new release: `scripts/update-openapi.sh [tag]` (prints what changed for the
+  operations the tools use), then `scripts/check-api.sh`, give every new operation a tool or a line
+  in `api-scope.txt` and adapt the tools whose operations changed.
 
 ## Conventions
 
