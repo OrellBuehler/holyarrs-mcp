@@ -482,6 +482,55 @@ async fn get_job_answers_one_job_in_snake_case_with_its_params_and_result() {
 }
 
 #[tokio::test]
+async fn get_job_shortens_a_scan_plan_to_the_folders_needing_a_choice() {
+    let e = env(register).await;
+    let others: Vec<Value> = (0..5)
+        .map(|i| json!({"tmdb_id": i.to_string(), "name": "X", "year": 2000, "score": 0.3, "poster": "p"}))
+        .collect();
+    e.script(vec![ok(json!({
+        "ID": 9,
+        "Kind": "scan_library_folder",
+        "State": "done",
+        "Result": {"dry_run": true, "plan": {
+            "kind": "movie", "path": "/data/movies", "library_folder_id": 2, "total": 4,
+            "counts": {"matched": 1, "in_library": 1, "version": 1, "unsure": 1},
+            "more": false, "offset": 0, "limit": 5000,
+            "folders": [
+                {"folder": "Dune (2021)", "status": "matched", "videos": [{"path": "a", "size": 1}], "match": {"tmdb_id": "438631", "name": "Dune", "year": 2021, "score": 1}},
+                {"folder": "Heat (1995)", "status": "in_library", "title_id": 4},
+                {"folder": "Heat 4K", "status": "version", "title_id": 4},
+                {"folder": "After (2023)", "status": "unsure", "why": "two fit", "videos": [{"path": "b", "size": 2}], "match": {"tmdb_id": "1", "name": "After", "year": 2023, "score": 1, "poster": "p"}, "others": others}
+            ]
+        }}
+    }))])
+    .await;
+    let body = parsed(&e.call("get_job", json!({"id": 9})).await);
+    let plan = &body["result"]["plan"];
+    assert_eq!(body["result"]["dry_run"], true);
+    assert_eq!(plan["counts"]["matched"], 1);
+    assert_eq!(plan["path"], "/data/movies");
+    assert!(plan.get("limit").is_none());
+    assert_eq!(
+        plan["folders"],
+        json!([{
+            "folder": "After (2023)",
+            "status": "unsure",
+            "why": "two fit",
+            "match": {"tmdb_id": "1", "name": "After", "year": 2023, "score": 1},
+            "others": [
+                {"tmdb_id": "0", "name": "X", "year": 2000, "score": 0.3},
+                {"tmdb_id": "1", "name": "X", "year": 2000, "score": 0.3},
+                {"tmdb_id": "2", "name": "X", "year": 2000, "score": 0.3}
+            ]
+        }])
+    );
+    assert!(plan["note"]
+        .as_str()
+        .unwrap()
+        .contains("adopt_library_folder"));
+}
+
+#[tokio::test]
 async fn get_job_returns_a_missing_job_as_an_error() {
     let e = env(register).await;
     e.script(vec![error(
@@ -765,6 +814,48 @@ async fn preview_rename_library_lists_at_most_limit_steps_but_counts_them_all() 
 }
 
 #[tokio::test]
+async fn rename_tools_pass_show_folders_to_both_steps() {
+    let e = env(register).await;
+    e.script(vec![
+        ok(json!({"plan_hash": hash(), "steps": []})),
+        ok(json!({"plan_hash": hash(), "steps": []})),
+        accepted(json!({"job_id": 5})),
+        accepted(json!({"job_id": 6})),
+    ])
+    .await;
+    e.call("preview_rename_library", json!({"show_folders": true}))
+        .await;
+    assert_eq!(e.url(0).await, "/api/v1/rename?show_folders=1");
+    e.call(
+        "preview_rename_library",
+        json!({"title_ids": [3], "show_folders": true}),
+    )
+    .await;
+    assert_eq!(
+        e.body(1).await.unwrap(),
+        json!({"title_ids": [3], "show_folders": true})
+    );
+    e.call(
+        "rename_library",
+        json!({"plan_hash": hash(), "show_folders": true}),
+    )
+    .await;
+    assert_eq!(
+        e.body(2).await.unwrap(),
+        json!({"plan_hash": hash(), "show_folders": true})
+    );
+    e.call(
+        "rename_title",
+        json!({"id": 5, "plan_hash": hash(), "show_folders": true}),
+    )
+    .await;
+    assert_eq!(
+        e.body(3).await.unwrap(),
+        json!({"plan_hash": hash(), "show_folders": true})
+    );
+}
+
+#[tokio::test]
 async fn preview_rename_library_handles_an_empty_plan() {
     let e = env(register).await;
     e.script(vec![ok(json!({"plan_hash": hash(), "steps": []}))])
@@ -842,6 +933,14 @@ async fn preview_rename_title_previews_one_title() {
     .await;
     let body = parsed(&e.call("preview_rename_title", json!({"id": 5})).await);
     assert_eq!(e.url(0).await, "/api/v1/titles/5/rename");
+    e.script(vec![ok(json!({"plan_hash": hash(), "steps": []}))])
+        .await;
+    e.call(
+        "preview_rename_title",
+        json!({"id": 5, "show_folders": true}),
+    )
+    .await;
+    assert_eq!(e.url(1).await, "/api/v1/titles/5/rename?show_folders=1");
     assert_eq!(body["plan_hash"], hash());
     assert_eq!(body["count"], 1);
     assert_eq!(body["to_rename"], 1);

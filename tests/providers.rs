@@ -104,6 +104,7 @@ async fn registers_the_planned_tools_and_no_create_update_or_delete_for_credenti
         "get_watch_links",
         "list_library_folders",
         "scan_library_folder",
+        "adopt_library_folder",
         "check_library_folder",
         "preview_tidy_library_folder",
         "tidy_library_folder",
@@ -124,7 +125,7 @@ async fn registers_the_planned_tools_and_no_create_update_or_delete_for_credenti
     ] {
         assert!(names.contains(&name), "{name}");
     }
-    assert_eq!(names.len(), 35);
+    assert_eq!(names.len(), 36);
     for name in [
         "pause_source",
         "resume_source",
@@ -555,6 +556,112 @@ async fn scan_library_folder_sends_after_only_when_given() {
     assert!(e.body(2).await.is_none());
 }
 
+fn accepted(body: Value) -> Reply {
+    Reply {
+        status: 202,
+        body: body.to_string(),
+        content_type: Some("application/json"),
+    }
+}
+
+fn scan_job(folder_id: u64, kind: &str) -> Value {
+    json!({
+        "ID": 9,
+        "Kind": "scan_library_folder",
+        "State": "done",
+        "Result": {"dry_run": true, "plan": {
+            "kind": kind,
+            "library_folder_id": folder_id,
+            "folders": [
+                {"folder": "Dune (2021)", "status": "matched", "match": {"tmdb_id": "438631", "name": "Dune", "year": 2021, "score": 1}},
+                {"folder": "Severance", "status": "matched", "match": {"id": "tvdb:371980", "tmdb_id": "95396", "name": "Severance", "year": 2022, "score": 1}},
+                {"folder": "Heat (1995)", "status": "in_library", "title_id": 4},
+                {"folder": "After (2023)", "status": "unsure", "match": {"tmdb_id": "1", "name": "After", "year": 2023, "score": 1}},
+                {"folder": "Nothing", "status": "no_video", "match": {"tmdb_id": "2", "name": "Nothing", "year": 2000, "score": 1}}
+            ]
+        }}
+    })
+}
+
+#[tokio::test]
+async fn adopt_library_folder_adopts_the_matched_folders_of_a_scan() {
+    let e = env(register).await;
+    e.script(vec![
+        ok(scan_job(2, "movie")),
+        accepted(json!({"job_id": 10})),
+    ])
+    .await;
+    let res = e
+        .call("adopt_library_folder", json!({"id": 2, "scan_job_id": 9}))
+        .await;
+    assert_eq!(e.url(0).await, "/api/v1/jobs/9");
+    assert_eq!(e.method(1).await, "POST");
+    assert_eq!(e.url(1).await, "/api/v1/library-folders/2/adopt");
+    assert_eq!(
+        e.body(1).await.unwrap(),
+        json!({"folders": [
+            {"folder": "Dune (2021)", "tmdb_id": "438631"},
+            {"folder": "Severance", "id": "tvdb:371980"}
+        ]})
+    );
+    assert_eq!(parsed(&res), json!({"job_id": 10, "folders": 2}));
+}
+
+#[tokio::test]
+async fn adopt_library_folder_adds_chosen_folders_and_the_show_season_choice() {
+    let e = env(register).await;
+    e.script(vec![
+        ok(scan_job(1, "show")),
+        accepted(json!({"job_id": 10})),
+    ])
+    .await;
+    e.call(
+        "adopt_library_folder",
+        json!({
+            "id": 1,
+            "scan_job_id": 9,
+            "seasons": "future",
+            "follow": false,
+            "folders": [
+                {"folder": "Dune (2021)", "tmdb_id": "999"},
+                {"folder": "After (2023)", "tmdb_id": "1"}
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(
+        e.body(1).await.unwrap(),
+        json!({"folders": [
+            {"folder": "Severance", "id": "tvdb:371980", "seasons": "future"},
+            {"folder": "Dune (2021)", "tmdb_id": "999"},
+            {"folder": "After (2023)", "tmdb_id": "1"}
+        ], "follow": false})
+    );
+}
+
+#[tokio::test]
+async fn adopt_library_folder_refuses_a_scan_of_another_folder_or_nothing_to_adopt() {
+    let e = env(register).await;
+    e.script(vec![
+        ok(scan_job(1, "movie")),
+        ok(json!({"ID": 9, "Kind": "scan_library_folder", "State": "running"})),
+    ])
+    .await;
+    let res = e
+        .call("adopt_library_folder", json!({"id": 2, "scan_job_id": 9}))
+        .await;
+    assert!(res.is_error);
+    assert!(res.text.contains("another Library folder"));
+    let res = e
+        .call("adopt_library_folder", json!({"id": 2, "scan_job_id": 9}))
+        .await;
+    assert!(res.is_error);
+    assert!(res.text.contains("no scan plan"));
+    let res = e.call("adopt_library_folder", json!({"id": 2})).await;
+    assert!(res.is_error);
+    assert!(res.text.contains("nothing to adopt"));
+}
+
 #[tokio::test]
 async fn preview_tidy_library_folder_reads_the_plan_and_tidy_library_folder_applies_its_hash() {
     let hash = "a".repeat(64);
@@ -950,9 +1057,9 @@ async fn keeps_the_tools_in_the_original_order() {
     let e = env(register).await;
     let names = e.registry.names();
     assert_eq!(names[0], "list_sources");
-    assert_eq!(names[23], "list_alerts");
+    assert_eq!(names[24], "list_alerts");
     assert_eq!(
-        names[24..],
+        names[25..],
         [
             "set_source_paused",
             "set_downloader_paused",

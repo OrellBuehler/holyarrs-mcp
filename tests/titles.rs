@@ -261,14 +261,14 @@ async fn list_titles_summarizes_movies_shows_and_artists() {
 }
 
 #[tokio::test]
-async fn list_titles_passes_q_and_filters_by_kind_client_side() {
+async fn list_titles_passes_q_and_kind_and_filters_by_kind_client_side_too() {
     let e = env(register).await;
     e.script(vec![ok(json!({"titles": [movie(), show(), artist()]}))])
         .await;
     let res = e
         .call("list_titles", json!({"q": "sever cé", "kind": "show"}))
         .await;
-    assert_eq!(e.url(0).await, "/api/v1/titles?q=sever+c%C3%A9");
+    assert_eq!(e.url(0).await, "/api/v1/titles?q=sever+c%C3%A9&kind=show");
     let body = parsed(&res);
     assert_eq!(body["count"], 1);
     let ids: Vec<&Value> = body["titles"]
@@ -648,12 +648,12 @@ async fn update_title_passes_the_movie_gate_and_the_show_season_choices() {
     .await;
     e.call(
         "update_title",
-        json!({"id": 1, "release_gate": "in_cinemas"}),
+        json!({"id": 1, "release_gate": "in_cinemas", "custom_name": "Dune: Part One"}),
     )
     .await;
     assert_eq!(
         e.body(0).await.unwrap(),
-        json!({"release_gate": "in_cinemas"})
+        json!({"release_gate": "in_cinemas", "custom_name": "Dune: Part One"})
     );
     e.call(
         "update_title",

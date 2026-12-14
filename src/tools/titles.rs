@@ -260,7 +260,7 @@ pub fn register(r: &mut Registry) {
         ]),
         Ann::Read,
         |c, a| async move {
-            let qs = Qs::new().add("q", a.get("q")).build();
+            let qs = Qs::new().add("q", a.get("q")).add("kind", a.get("kind")).build();
             let data = c.client.get(&format!("/api/v1/titles{qs}")).await?;
             let mut titles = Vec::new();
             for t in rows(prop(&data, "titles")) {
@@ -461,6 +461,7 @@ pub fn register(r: &mut Registry) {
             ("season_choice", string_enum(&SEASON_CHOICES).optional().describe("Shows: re-apply a season choice")),
             ("episode_group_id", string().optional().describe("TMDB shows: id from list_episode_groups; empty resets")),
             ("tags", array(string()).optional().describe("Replace all tags (empty clears)")),
+            ("custom_name", string().optional().describe("Own name for a movie or show; empty restores the source's")),
         ]),
         Ann::Update,
         |c, a| async move {

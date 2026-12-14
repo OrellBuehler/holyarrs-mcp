@@ -199,7 +199,7 @@ async fn set_subtitle_wish_puts_the_full_language_list_for_the_title() {
     .await;
     let languages = json!([
         {"language": "en", "hearing_impaired": "either", "forced": false},
-        {"language": "de", "forced": true}
+        {"language": "de", "forced": true, "audio": "missing"}
     ]);
     let res = e
         .call(

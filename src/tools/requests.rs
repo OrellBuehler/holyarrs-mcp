@@ -160,6 +160,7 @@ pub fn register(r: &mut Registry) {
             ("seasons", array(int().min(0)).optional().describe("Shows: only these seasons")),
             ("albums", array(string().min(1)).optional().describe("Artists: only these MusicBrainz album ids")),
             ("four_k", boolean().optional().describe("Movies and shows: ask for a 4K copy")),
+            ("library_folder_id", id().optional().describe("Land in this Library folder once approved (needs manage Library)")),
         ]),
         Ann::Write,
         |c, a| async move {
@@ -170,6 +171,7 @@ pub fn register(r: &mut Registry) {
                 ("seasons", g("seasons")),
                 ("albums", g("albums")),
                 ("four_k", g("four_k")),
+                ("library_folder_id", g("library_folder_id")),
             ]));
             c.client.post("/api/v1/asks", Some(&body)).await
         },

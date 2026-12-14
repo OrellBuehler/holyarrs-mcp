@@ -3,6 +3,10 @@ use crate::tools::shared::*;
 
 const HIDDEN: &str = "[hidden]";
 
+fn seasons_choice() -> S {
+    string_enum(&["future", "all", "have", "latest", "pilot", "none"])
+}
+
 const PICK_RULES_BODY: &str = r#"Body keys (get_pick_rules shows an example):
 steps [{quality, allowed}]: every step of the kind once, worst to best, at least one allowed (a preset's body lists them).
 good_enough_at: an allowed step where the search for better stops.
@@ -333,7 +337,7 @@ pub fn register(r: &mut Registry) {
 
     r.tool(
         "scan_library_folder",
-        "Queue a dry-run scan of a Library folder for folders HolyArrs could adopt; nothing is adopted. Returns {job_id}; the get_job result holds the plan, with a 'next' marker for a big folder.",
+        "Queue a dry-run scan of a Library folder for folders HolyArrs could adopt; nothing is adopted. Returns {job_id}; get_job shows the plan's counts and the folders needing a choice, with a 'next' marker for a big folder. Then adopt_library_folder.",
         object(vec![
             ("id", id_arg("Library folder id")),
             ("after", string().optional().describe("Previous plan's 'next' marker, to scan the rest")),
@@ -350,6 +354,88 @@ pub fn register(r: &mut Registry) {
                     body.as_ref(),
                 )
                 .await
+        },
+    );
+
+    r.tool(
+        "adopt_library_folder",
+        "Adopt folders already on disk as Library titles with their files (no download). scan_job_id takes every folder a finished scan_library_folder job matched; folders adds chosen ones (unsure, unmatched: id from the scan's match or others). Queues a Job (answers job_id and the folder count).",
+        object(vec![
+            ("id", id_arg("Library folder id")),
+            ("scan_job_id", id().optional().describe("Finished scan_library_folder job: adopt its matched folders")),
+            (
+                "folders",
+                array(object(vec![
+                    ("folder", string().min(1).describe("Folder name as the scan gives it")),
+                    ("tmdb_id", string().optional().describe("Movie: TMDB id")),
+                    ("id", string().optional().describe("Show <source>:<id> or artist mbid:<id>")),
+                    ("seasons", seasons_choice().optional().describe("Show: episodes to keep up to date")),
+                ]))
+                .min(1)
+                .optional()
+                .describe("Folders to adopt, each with tmdb_id or id"),
+            ),
+            ("seasons", seasons_choice().optional().describe("Shows from the scan: episodes to keep up to date (default show settings)")),
+            ("follow", boolean().optional().describe("Keep adopted titles up to date (default true)")),
+        ]),
+        Ann::Write,
+        |c, a| async move {
+            let mut chosen: Vec<Value> = Vec::new();
+            if a.has("scan_job_id") {
+                let job = c.client.get(&format!("/api/v1/jobs/{}", a.js("scan_job_id"))).await?;
+                let plan = job
+                    .as_object()
+                    .and_then(|m| m.iter().find(|(k, _)| k.eq_ignore_ascii_case("result")))
+                    .and_then(|(_, r)| prop(r, "plan"))
+                    .filter(|p| prop(p, "folders").is_some())
+                    .ok_or_else(|| Error::new("that job holds no scan plan; wait until the scan_library_folder job is done"))?;
+                if prop(plan, "library_folder_id").and_then(Value::as_f64) != a.get("id").and_then(Value::as_f64) {
+                    return Err(Error::new("that scan is of another Library folder"));
+                }
+                let shows = prop(plan, "kind").and_then(Value::as_str) == Some("show");
+                for f in rows(prop(plan, "folders")) {
+                    if prop(f, "status").and_then(Value::as_str) != Some("matched") {
+                        continue;
+                    }
+                    let (Some(folder), Some(m)) = (prop(f, "folder"), prop(f, "match")) else {
+                        continue;
+                    };
+                    let mut row = Map::new();
+                    row.insert("folder".into(), folder.clone());
+                    match prop(m, "id").filter(|v| v.as_str().is_some_and(|s| !s.is_empty())) {
+                        Some(id) => row.insert("id".into(), id.clone()),
+                        None => row.insert("tmdb_id".into(), prop(m, "tmdb_id").cloned().unwrap_or(Value::Null)),
+                    };
+                    if let (true, Some(s)) = (shows, a.get("seasons")) {
+                        row.insert("seasons".into(), s.clone());
+                    }
+                    chosen.push(Value::Object(row));
+                }
+            }
+            if let Some(Value::Array(extra)) = a.get("folders") {
+                let names: Vec<&Value> = extra.iter().filter_map(|f| prop(f, "folder")).collect();
+                chosen.retain(|f| !names.contains(&prop(f, "folder").unwrap_or(&Value::Null)));
+                chosen.extend(extra.iter().cloned());
+            }
+            if chosen.is_empty() {
+                return Err(Error::new("nothing to adopt: send scan_job_id of a scan with matched folders, or folders"));
+            }
+            let count = chosen.len();
+            let mut body = Map::new();
+            body.insert("folders".into(), Value::Array(chosen));
+            if let Some(v) = a.get("follow") {
+                body.insert("follow".into(), v.clone());
+            }
+            let data = c
+                .client
+                .post(
+                    &format!("/api/v1/library-folders/{}/adopt", a.js("id")),
+                    Some(&Value::Object(body)),
+                )
+                .await?;
+            let mut out = spread(&data);
+            out.insert("folders".into(), json!(count));
+            Ok(Value::Object(out))
         },
     );
 

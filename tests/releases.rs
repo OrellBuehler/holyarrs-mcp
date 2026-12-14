@@ -459,10 +459,15 @@ async fn check_release_name_needs_a_name() {
 async fn bulk_posts_the_kind(name: &str, path: &str) {
     let e = env(register).await;
     e.script(vec![ok(json!({"job_ids": [3]}))]).await;
-    let res = e.call(name, json!({"kind": "show"})).await;
+    let res = e
+        .call(name, json!({"kind": "show", "library_folder_id": 1}))
+        .await;
     assert_eq!(e.method(0).await, "POST");
     assert_eq!(e.url(0).await, path);
-    assert_eq!(e.body(0).await.unwrap(), json!({"kind": "show"}));
+    assert_eq!(
+        e.body(0).await.unwrap(),
+        json!({"kind": "show", "library_folder_id": 1})
+    );
     assert_eq!(parsed(&res), json!({"job_ids": [3]}));
 }
 

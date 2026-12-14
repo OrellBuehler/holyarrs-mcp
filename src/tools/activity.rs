@@ -241,6 +241,20 @@ fn summarize_job(raw: &Value) -> Result<Value> {
     Ok(Value::Object(job_base(raw).1))
 }
 
+fn show_folders() -> S {
+    boolean()
+        .optional()
+        .describe("Also rename show folders; use the same value in both steps")
+}
+
+fn show_folders_qs(on: bool) -> &'static str {
+    if on {
+        "?show_folders=1"
+    } else {
+        ""
+    }
+}
+
 fn summarize_job_detail(raw: &Value) -> Value {
     let (j, mut out) = job_base(raw);
     for (k, v) in pick(
@@ -249,7 +263,66 @@ fn summarize_job_detail(raw: &Value) -> Value {
     ) {
         out.insert(k, v);
     }
+    if let Some(Value::Object(result)) = out.get_mut("result") {
+        if let Some(plan) = result.get("plan").filter(|p| prop(p, "folders").is_some()) {
+            let plan = summarize_scan_plan(plan);
+            result.insert("plan".into(), plan);
+        }
+    }
     Value::Object(tidy(out))
+}
+
+const SETTLED: [&str; 3] = ["matched", "in_library", "version"];
+
+fn summarize_scan_plan(plan: &Value) -> Value {
+    let mut out = pick(
+        plan,
+        &[
+            "kind",
+            "path",
+            "library_folder_id",
+            "total",
+            "counts",
+            "more",
+            "next",
+        ],
+    );
+    let open: Vec<&Value> = rows(prop(plan, "folders"))
+        .into_iter()
+        .filter(|f| !SETTLED.contains(&prop(f, "status").and_then(Value::as_str).unwrap_or("")))
+        .collect();
+    let shown: Vec<Value> = open
+        .iter()
+        .take(200)
+        .map(|f| {
+            let mut row = pick(f, &["folder", "status", "why"]);
+            if let Some(m) = prop(f, "match") {
+                row.insert("match".into(), Value::Object(adopt_match(m)));
+            }
+            let others: Vec<Value> = rows(prop(f, "others"))
+                .into_iter()
+                .take(3)
+                .map(|m| Value::Object(adopt_match(m)))
+                .collect();
+            if !others.is_empty() {
+                row.insert("others".into(), Value::Array(others));
+            }
+            Value::Object(row)
+        })
+        .collect();
+    if open.len() > shown.len() {
+        out.insert("folders_shown".into(), json!(shown.len()));
+    }
+    out.insert("folders".into(), Value::Array(shown));
+    out.insert(
+        "note".into(),
+        json!("folders lists only those needing a choice; adopt_library_folder with scan_job_id adopts every matched one"),
+    );
+    Value::Object(out)
+}
+
+fn adopt_match(m: &Value) -> Map<String, Value> {
+    tidy(pick(m, &["id", "tmdb_id", "name", "year", "score"]))
 }
 
 fn summarize_schedule(s: &Value) -> Result<Value> {
@@ -512,15 +585,23 @@ pub fn register(r: &mut Registry) {
     r.tool(
         "preview_rename_library",
         "Preview renaming the whole Library, or title_ids, under the naming settings: old and new path (from, to) or a skip reason per file. Changes nothing. Step one of two: pass the plan_hash to rename_library with the same title_ids.",
-        object(vec![("title_ids", rename_titles()), ("limit", preview_limit())]),
+        object(vec![
+            ("title_ids", rename_titles()),
+            ("show_folders", show_folders()),
+            ("limit", preview_limit()),
+        ]),
         Ann::Read,
         |c, a| async move {
+            let folders = a.bool("show_folders") == Some(true);
             let data = match a.get("title_ids") {
                 Some(ids) => {
-                    let body = json!({"title_ids": ids});
+                    let mut body = json!({"title_ids": ids});
+                    if folders {
+                        body["show_folders"] = json!(true);
+                    }
                     c.client.post("/api/v1/rename/preview", Some(&body)).await?
                 }
-                None => c.client.get("/api/v1/rename").await?,
+                None => c.client.get(&format!("/api/v1/rename{}", show_folders_qs(folders))).await?,
             };
             let limit = a.get("limit").and_then(Value::as_f64).unwrap_or(100.0);
             summarize_rename(&data, limit)
@@ -530,12 +611,17 @@ pub fn register(r: &mut Registry) {
     r.tool(
         "rename_library",
         "Rename every file the Library preview showed. Step two of two: call preview_rename_library first and pass its plan_hash and the same title_ids. Queues a rename Job (answers job_id); it renames nothing and fails with plan_changed if the plan changed.",
-        object(vec![("plan_hash", plan_hash()), ("title_ids", rename_titles())]),
+        object(vec![
+            ("plan_hash", plan_hash()),
+            ("title_ids", rename_titles()),
+            ("show_folders", show_folders()),
+        ]),
         Ann::Write,
         |c, a| async move {
             let body = Value::Object(prune(vec![
                 ("plan_hash", a.get("plan_hash").cloned()),
                 ("title_ids", a.get("title_ids").cloned()),
+                ("show_folders", a.get("show_folders").cloned()),
             ]));
             c.client.post("/api/v1/rename", Some(&body)).await
         },
@@ -544,12 +630,16 @@ pub fn register(r: &mut Registry) {
     r.tool(
         "preview_rename_title",
         "Preview renaming one title's files: old and new path (from, to) or a skip reason. Changes nothing. Step one of two: pass the plan_hash to rename_title.",
-        object(vec![("id", id_arg("Library title id"))]),
+        object(vec![
+            ("id", id_arg("Library title id")),
+            ("show_folders", show_folders()),
+        ]),
         Ann::Read,
         |c, a| async move {
+            let qs = show_folders_qs(a.bool("show_folders") == Some(true));
             let data = c
                 .client
-                .get(&format!("/api/v1/titles/{}/rename", a.js("id")))
+                .get(&format!("/api/v1/titles/{}/rename{qs}", a.js("id")))
                 .await?;
             summarize_rename(&data, 100.0)
         },
@@ -562,12 +652,14 @@ pub fn register(r: &mut Registry) {
             ("id", id_arg("Library title id")),
             ("plan_hash", plan_hash()),
             ("file_ids", array(id()).min(1).optional().describe("Only these file_ids (default all)")),
+            ("show_folders", show_folders()),
         ]),
         Ann::Write,
         |c, a| async move {
             let body = Value::Object(prune(vec![
                 ("plan_hash", a.get("plan_hash").cloned()),
                 ("file_ids", a.get("file_ids").cloned()),
+                ("show_folders", a.get("show_folders").cloned()),
             ]));
             c.client
                 .post(&format!("/api/v1/titles/{}/rename", a.js("id")), Some(&body))

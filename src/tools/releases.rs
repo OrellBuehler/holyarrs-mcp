@@ -327,10 +327,13 @@ pub fn register(r: &mut Registry) {
     r.tool(
         "search_missing",
         "Queue a background job that searches every Slot still missing a copy and sends passing releases itself (may start many downloads). Returns job_ids.",
-        object(vec![("kind", kind())]),
+        object(vec![
+            ("kind", kind()),
+            ("library_folder_id", id().optional().describe("Only titles in this Library folder")),
+        ]),
         Ann::Write,
         |c, a| async move {
-            let body = body_of(&a, &["kind"]);
+            let body = body_of(&a, &["kind", "library_folder_id"]);
             c.client.post("/api/v1/search/missing", Some(&body)).await
         },
     );
@@ -338,10 +341,13 @@ pub fn register(r: &mut Registry) {
     r.tool(
         "search_better",
         "Queue a background job that searches for a better copy of every title wanting an upgrade and sends releases itself. Returns job_ids.",
-        object(vec![("kind", kind())]),
+        object(vec![
+            ("kind", kind()),
+            ("library_folder_id", id().optional().describe("Only titles in this Library folder")),
+        ]),
         Ann::Write,
         |c, a| async move {
-            let body = body_of(&a, &["kind"]);
+            let body = body_of(&a, &["kind", "library_folder_id"]);
             c.client.post("/api/v1/search/better", Some(&body)).await
         },
     );
