@@ -197,12 +197,12 @@ async fn create_request_passes_show_and_artist_choices_through() {
     .await;
     e.call(
         "create_request",
-        json!({"id": "tvdb:81189", "kind": "show", "seasons": [1, 3], "four_k": true}),
+        json!({"id": "tvdb:81189", "kind": "show", "seasons": [1, 3], "four_k": true, "library_folder_id": 2}),
     )
     .await;
     assert_eq!(
         e.body(0).await.unwrap(),
-        json!({"id": "tvdb:81189", "kind": "show", "seasons": [1, 3], "four_k": true})
+        json!({"id": "tvdb:81189", "kind": "show", "seasons": [1, 3], "four_k": true, "library_folder_id": 2})
     );
 
     e.call(

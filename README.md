@@ -21,7 +21,7 @@ Point Claude (or any MCP client) at it and the agent can:
 - **Explain itself** — history per title, episode or album, jobs, schedules, health checks, disk
   space, Source and Downloader tests, and the app log.
 
-181 tools, a single native binary (via `npx`, a prebuilt download or `cargo install`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
+182 tools, a single native binary (via `npx`, a prebuilt download or `cargo install`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
 client.
 
 > HolyArrs also has a small built-in MCP endpoint (`/api/v1/mcp`, behind the `ai_apps` feature,
@@ -210,7 +210,7 @@ up to date** is monitoring, **Sources** are indexers, **Downloaders** are downlo
 | `list_bridges` / `check_bridge`                                                                        | Jackett and Prowlarr                           |
 | `list_downloaders` / `test_downloader` / `set_downloader_paused` / `set_downloader_speed_limit`        | Download clients                               |
 | `list_media_servers` / `test_media_server` / `get_watch_links`                                         | Plex, Jellyfin, Emby                           |
-| `list_library_folders` / `scan_library_folder` / `check_library_folder`                                | Root folders                                   |
+| `list_library_folders` / `scan_library_folder` / `adopt_library_folder` / `check_library_folder`        | Root folders, adopting folders already on disk |
 | `preview_tidy_library_folder` / `tidy_library_folder` / `undo_tidy_library_folder`                     | Tidy loose movie files into folders            |
 | `list_pick_rules` / `get_pick_rules` / `create_pick_rules` / `update_pick_rules` / `delete_pick_rules` | Quality profiles                               |
 | `list_own_traits` / `create_own_trait` / `update_own_trait` / `delete_own_trait`                       | Custom formats                                 |

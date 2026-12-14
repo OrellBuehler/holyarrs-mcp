@@ -47,6 +47,12 @@ DELETE /api/v1/alerts/{id}
 POST /api/v1/subtitle-sites
 PUT /api/v1/subtitle-sites/{id}
 DELETE /api/v1/subtitle-sites/{id}
+/api/v1/theme-packs*
+/api/v1/settings/theme*
+/api/v1/settings/simkl-key
+/api/v1/settings/wetrakr
+/api/v1/calendar.ics
+/api/v1/media-servers/{id}/playback*
 
 [app screens]
 /api/v1/artwork/*
@@ -65,6 +71,7 @@ DELETE /api/v1/subtitle-sites/{id}
 /api/v1/wiki/{kind}/{id}
 /api/v1/settings/ui
 /api/v1/titles/{id}/files/{fid}/save
+GET /api/v1/titles/{id}/trailer
 
 [not covered yet]
 GET /api/v1/asks/{id}/parts
@@ -113,7 +120,6 @@ POST /api/v1/holding/clean
 POST /api/v1/library-folders
 DELETE /api/v1/library-folders/{id}
 PUT /api/v1/library-folders/{id}
-POST /api/v1/library-folders/{id}/adopt
 PUT /api/v1/library-folders/{id}/path
 GET /api/v1/library/copies
 POST /api/v1/library/copies/search
@@ -197,6 +203,24 @@ GET /api/v1/storage-groups/place
 DELETE /api/v1/storage-groups/{id}
 PUT /api/v1/storage-groups/{id}
 POST /api/v1/subtitles/{id}/sync/undo
+/api/v1/followed-groups*
+GET /api/v1/collections/missing
+PUT /api/v1/collections/{id}/keep
+/api/v1/downloads/{id}/piece-order
+POST /api/v1/downloads/refresh
+/api/v1/library-folders/{id}/disk-check
+/api/v1/settings/ip-check
+/api/v1/settings/plex-artwork
+/api/v1/settings/trailers
+GET /api/v1/titles/{id}/held-better
+POST /api/v1/titles/{id}/trailer
+POST /api/v1/titles/delete
+POST /api/v1/titles/relink
+POST /api/v1/titles/relink/suggest
+DELETE /api/v1/titles/{id}/leftovers/{fid}
+POST /api/v1/titles/{id}/leftovers/{fid}/version
+PUT /api/v1/own-traits/{id}/name
+PUT /api/v1/titles/{id}/watched
 
 [spec gaps]
 find_titles: GET /api/v1/search has no query parameter q

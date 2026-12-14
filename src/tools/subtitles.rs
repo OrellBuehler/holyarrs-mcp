@@ -144,6 +144,12 @@ fn want() -> S {
                 .optional()
                 .describe("Forced (foreign-speech) track"),
         ),
+        (
+            "audio",
+            string_enum(&["always", "missing", "present"])
+                .optional()
+                .describe("Only files whose audio lacks (missing) or has (present) the language"),
+        ),
     ])
 }
 
