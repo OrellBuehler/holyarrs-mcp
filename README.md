@@ -42,23 +42,91 @@ client.
 
 > "What is coming out in the next two weeks that I already keep up to date?"
 
+## Why Rust
+
+The server is written in Rust (ported from TypeScript in 0.2.0). Compared with the Node.js version
+it replaced, the binary needs less memory and has less overhead: there is no JavaScript runtime to
+start and no `node_modules` to install. This matters because every MCP client session starts its
+own copy of the server, so the cost of one process is paid once per open session.
+
+Measured with the last Node release (0.1.1) and the Rust server (`main` shortly after 0.3.0):
+
+|                                        | Node 0.1.1      | Rust               |
+| -------------------------------------- | --------------- | ------------------ |
+| Start until the answer to `initialize` | 262 ms          | 6 ms               |
+| Resident memory after `tools/list`     | 77 MB           | 8 MB               |
+| Size on disk                           | 29 MB installed | 3.5 MB, one binary |
+
+One machine (Ryzen 7 5800X3D, Linux x64, Node 22.17), median of 5 runs, December 2026. Start time
+runs from process start to the answer to the MCP `initialize` request; memory is the resident set
+size (RSS) after `tools/list`. Both versions were started directly, without `npx`. These figures
+measure startup and memory, not the speed of tool calls. The memory figures are for a freshly
+started server.
+One holyarrs-mcp server that had been working through a real session was at about 40 MB.
+
+These savings apply when the MCP client runs the binary itself, as it does with `cargo install` or a
+prebuilt download. `npx` keeps an npm process and a small Node launcher running next to the server
+for the whole session, and it takes longer to start. Measured with the sibling package
+[homeassistant-mcp](https://github.com/OrellBuehler/homeassistant-mcp), which uses the same
+launcher, that came to about 175 MB resident in total (npm about 125 MB, the launcher about 45 MB,
+the server about 4 MB) and 1 to 2 seconds to start. That was not measured for holyarrs-mcp
+itself. So `npx` is the convenient option and the binary is the lean one.
+
 ## Install
 
-The server is a single native binary. Pick one of three ways to get it.
+There are three ways to run the same server. `npx` is the quickest to set up and needs only Node. A
+cargo-installed or downloaded binary is the lean one (see [Why Rust](#why-rust)).
 
-**npx** (needs Node 18 or newer; the npm package bundles the binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64):
+For any other MCP client, run the binary (or `npx -y @orellbuehler/holyarrs-mcp@latest`) with
+`HOLYARRS_URL` and `HOLYARRS_API_KEY` set in the environment.
+
+### npx
+
+Needs Node 18 or newer and no Rust toolchain. The npm package
+[`@orellbuehler/holyarrs-mcp`](https://www.npmjs.com/package/@orellbuehler/holyarrs-mcp)
+bundles the binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64.
 
 ```bash
 claude mcp add holyarrs \
   --env HOLYARRS_URL=http://holyarrs.local:6262 \
   --env HOLYARRS_API_KEY=hak_your-key \
-  -- npx -y @orellbuehler/holyarrs-mcp
+  -- npx -y @orellbuehler/holyarrs-mcp@latest
 ```
 
-For any other MCP client, run `npx -y @orellbuehler/holyarrs-mcp` with `HOLYARRS_URL` and
-`HOLYARRS_API_KEY` set in the environment.
+`-y` skips npx's confirmation prompt, and `@latest` makes npx pick up new releases. To stay on one
+release, pin it (`@orellbuehler/holyarrs-mcp@X.Y.Z`) and change the number when you want to update.
 
-**Prebuilt binary:** download `holyarrs-mcp-<platform>` (`.exe` on Windows; platforms are `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`, `win32-x64`) from the [GitHub Releases](https://github.com/OrellBuehler/holyarrs-mcp/releases) page, check it against `SHA256SUMS` (`sha256sum -c --ignore-missing SHA256SUMS`), make it executable (`chmod +x`) and register its path:
+### cargo install
+
+Needs Rust 1.85 or newer.
+The package is not on crates.io, so install it from git:
+
+```bash
+cargo install --git https://github.com/OrellBuehler/holyarrs-mcp
+```
+
+This builds the server and puts `holyarrs-mcp` in `~/.cargo/bin`. Without `--tag` it installs the
+current `main`; add `--tag vX.Y.Z` to install a release instead. To update, run the command again,
+adding `--force` if cargo says the package is already installed. A build from git reports version
+0.0.0, because the real version is stamped only into release builds.
+
+MCP clients may not have `~/.cargo/bin` on their `PATH`, so register the binary by its absolute
+path (your shell expands `$HOME`):
+
+```bash
+claude mcp add holyarrs \
+  --env HOLYARRS_URL=http://holyarrs.local:6262 \
+  --env HOLYARRS_API_KEY=hak_your-key \
+  -- "$HOME/.cargo/bin/holyarrs-mcp"
+```
+
+### Prebuilt binary
+
+Download `holyarrs-mcp-<platform>` (`.exe` on Windows; platforms are `linux-x64`, `linux-arm64`,
+`darwin-x64`, `darwin-arm64`, `win32-x64`) from the
+[GitHub Releases](https://github.com/OrellBuehler/holyarrs-mcp/releases) page, check it against
+`SHA256SUMS` (`sha256sum -c --ignore-missing SHA256SUMS`), make it executable (`chmod +x`) and
+register its path:
 
 ```bash
 claude mcp add holyarrs \
@@ -67,15 +135,7 @@ claude mcp add holyarrs \
   -- /path/to/holyarrs-mcp
 ```
 
-In a JSON config, set `"command"` to the binary's path and leave `"args"` out.
-
-**From source** (needs Rust 1.85 or newer):
-
-```bash
-cargo install --git https://github.com/OrellBuehler/holyarrs-mcp
-```
-
-This puts `holyarrs-mcp` in `~/.cargo/bin`.
+To update, download the new release.
 
 ## Getting an API key
 
@@ -287,8 +347,7 @@ can auto-approve reads and ask before deletes.
 {
   "mcpServers": {
     "holyarrs": {
-      "command": "npx",
-      "args": ["-y", "@orellbuehler/holyarrs-mcp"],
+      "command": "/path/to/holyarrs-mcp",
       "env": {
         "HOLYARRS_URL": "http://holyarrs.local:6262",
         "HOLYARRS_API_KEY": "hak_your-key"
@@ -297,6 +356,11 @@ can auto-approve reads and ask before deletes.
   }
 }
 ```
+
+`command` is the absolute path of the binary, from `cargo install` (write out
+`~/.cargo/bin/holyarrs-mcp` in full) or from a download. Running it directly avoids the Node
+launcher process that `npx` keeps running next to the server (see [Why Rust](#why-rust)). To use npx
+instead, set `"command": "npx"` and `"args": ["-y", "@orellbuehler/holyarrs-mcp@latest"]`.
 
 Claude Desktop uses the same shape in `claude_desktop_config.json`.
 
