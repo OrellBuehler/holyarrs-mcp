@@ -1,6 +1,9 @@
 use crate::prelude::*;
 use crate::tools::shared::*;
 
+const ADOPT_PART_BYTES: usize = 32 * 1024;
+const ADOPT_PART_MOST: usize = 250;
+
 const HIDDEN: &str = "[hidden]";
 
 fn seasons_choice() -> S {
@@ -359,7 +362,7 @@ pub fn register(r: &mut Registry) {
 
     r.tool(
         "adopt_library_folder",
-        "Adopt folders already on disk as Library titles with their files (no download). scan_job_id takes every folder a finished scan_library_folder job matched; folders adds chosen ones (unsure, unmatched: id from the scan's match or others). Queues a Job (answers job_id and the folder count).",
+        "Adopt folders already on disk as Library titles with their files (no download). scan_job_id takes every folder a finished scan_library_folder job matched; folders adds chosen ones (unsure, unmatched: id from the scan's match or others). Queues a Job per 250 folders (answers job_id, or job_ids, and the folder count).",
         object(vec![
             ("id", id_arg("Library folder id")),
             ("scan_job_id", id().optional().describe("Finished scan_library_folder job: adopt its matched folders")),
@@ -421,21 +424,49 @@ pub fn register(r: &mut Registry) {
                 return Err(Error::new("nothing to adopt: send scan_job_id of a scan with matched folders, or folders"));
             }
             let count = chosen.len();
-            let mut body = Map::new();
-            body.insert("folders".into(), Value::Array(chosen));
-            if let Some(v) = a.get("follow") {
-                body.insert("follow".into(), v.clone());
+            let mut parts: Vec<Vec<Value>> = Vec::new();
+            let mut size = 0;
+            for f in chosen {
+                let b = serde_json::to_string(&f).map_or(0, |s| s.len()) + 1;
+                match parts.last_mut() {
+                    Some(p) if size + b <= ADOPT_PART_BYTES && p.len() < ADOPT_PART_MOST => p.push(f),
+                    _ => {
+                        parts.push(vec![f]);
+                        size = 0;
+                    }
+                }
+                size += b;
             }
-            let data = c
-                .client
-                .post(
-                    &format!("/api/v1/library-folders/{}/adopt", a.js("id")),
-                    Some(&Value::Object(body)),
-                )
-                .await?;
-            let mut out = spread(&data);
-            out.insert("folders".into(), json!(count));
-            Ok(Value::Object(out))
+            let path = format!("/api/v1/library-folders/{}/adopt", a.js("id"));
+            let mut jobs = Vec::new();
+            let mut sent = 0;
+            let mut data = Value::Null;
+            for part in &parts {
+                let mut body = Map::new();
+                body.insert("folders".into(), Value::Array(part.clone()));
+                if let Some(v) = a.get("follow") {
+                    body.insert("follow".into(), v.clone());
+                }
+                data = match c.client.post(&path, Some(&Value::Object(body))).await {
+                    Ok(d) => d,
+                    Err(e) if sent > 0 => {
+                        return Err(Error::new(format!(
+                            "{} (after {sent} of {count} folders were queued in jobs {})",
+                            e.message,
+                            Value::Array(jobs)
+                        )))
+                    }
+                    Err(e) => return Err(e),
+                };
+                jobs.push(prop(&data, "job_id").cloned().unwrap_or(Value::Null));
+                sent += part.len();
+            }
+            if parts.len() == 1 {
+                let mut out = spread(&data);
+                out.insert("folders".into(), json!(count));
+                return Ok(Value::Object(out));
+            }
+            Ok(json!({"job_ids": jobs, "folders": count}))
         },
     );
 

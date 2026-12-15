@@ -639,6 +639,53 @@ async fn adopt_library_folder_adds_chosen_folders_and_the_show_season_choice() {
     );
 }
 
+fn big_scan_job(n: usize, name: &str) -> Value {
+    let folders: Vec<Value> = (0..n)
+        .map(|i| json!({"folder": format!("{name} {i} (2000)"), "status": "matched", "match": {"tmdb_id": i.to_string()}}))
+        .collect();
+    json!({"ID": 9, "State": "done", "Result": {"plan": {"kind": "movie", "library_folder_id": 2, "folders": folders}}})
+}
+
+#[tokio::test]
+async fn adopt_library_folder_sends_a_big_scan_in_parts() {
+    let e = env(register).await;
+    e.script(vec![
+        ok(big_scan_job(260, "Movie")),
+        accepted(json!({"job_id": 10})),
+        accepted(json!({"job_id": 11})),
+        ok(big_scan_job(200, &"x".repeat(200))),
+        accepted(json!({"job_id": 12})),
+        error(413, r#"{"error":"request body too large"}"#),
+    ])
+    .await;
+    let res = e
+        .call(
+            "adopt_library_folder",
+            json!({"id": 2, "scan_job_id": 9, "follow": false}),
+        )
+        .await;
+    assert_eq!(parsed(&res), json!({"job_ids": [10, 11], "folders": 260}));
+    let first = e.body(1).await.unwrap();
+    assert_eq!(first["folders"].as_array().unwrap().len(), 250);
+    assert_eq!(first["follow"], json!(false));
+    assert_eq!(
+        e.body(2).await.unwrap()["folders"][9],
+        json!({"folder": "Movie 259 (2000)", "tmdb_id": "259"})
+    );
+    let res = e
+        .call("adopt_library_folder", json!({"id": 2, "scan_job_id": 9}))
+        .await;
+    assert!(res.is_error);
+    let sent = e.body(4).await.unwrap()["folders"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert!(sent < 200 && e.body(4).await.unwrap().to_string().len() <= 32 * 1024);
+    assert!(res.text.contains(&format!(
+        "after {sent} of 200 folders were queued in jobs [12]"
+    )));
+}
+
 #[tokio::test]
 async fn adopt_library_folder_refuses_a_scan_of_another_folder_or_nothing_to_adopt() {
     let e = env(register).await;
