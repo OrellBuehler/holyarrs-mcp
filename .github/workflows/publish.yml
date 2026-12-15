@@ -155,13 +155,18 @@ jobs:
         run: |
           name=$(node -p "require('./package.json').name")
           for _ in $(seq 40); do
-            tarball=$(npm view "$name@$VERSION" dist.tarball 2>/dev/null) && [ -n "$tarball" ] && curl -fsSIL "$tarball" >/dev/null 2>&1 && exit 0
+            tarball=$(npm view "$name@$VERSION" dist.tarball 2>/dev/null) && [ -n "$tarball" ] && curl -fsSIL "$tarball" >/dev/null 2>&1 \
+              && curl -fsSL -H 'Accept: application/vnd.npm.install-v1+json' "https://registry.npmjs.org/${name/\//%2f}" 2>/dev/null \
+                | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit(JSON.parse(s).versions[process.argv[1]]?0:1))' "$VERSION" \
+              && exit 0
             sleep 15
           done
           echo "$name@$VERSION not visible on the registry after 10 minutes" >&2
           exit 1
       - name: Smoke test
         shell: bash
+        env:
+          npm_config_prefer_online: "true"
         run: node scripts/smoke-test.mjs "$(node -p "require('./package.json').name")@$VERSION" "$VERSION"
 
   release:
