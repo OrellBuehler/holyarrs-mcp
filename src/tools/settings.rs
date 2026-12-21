@@ -52,14 +52,14 @@ fn section_param() -> S {
 
 const UPDATE_SETTINGS: &str = "Change fields of one settings section; others keep their value, a list or map you send replaces the old one. Call get_settings first for current values and field names. Main fields:\n\
 naming: file_pattern, folder_pattern, colon, illegal, rename_on_import, show_folder_pattern, season_folder_pattern, episode_pattern, daily_pattern, anime_pattern, multi_episode_style, track_pattern, letter_keep_articles\n\
-files: holding_days, min_free_mb, skip_free_space_check, unkeep_deleted_movies, unkeep_deleted_episodes, id_files, delete_at_once\n\
+files: holding_days, min_free_mb, skip_free_space_check, unkeep_deleted_movies, unkeep_deleted_episodes, unkeep_deleted_tracks, look_again_deleted_movies, look_again_deleted_episodes, look_again_deleted_tracks, id_files, delete_at_once\n\
 title_defaults: {movie, show}, each library_folder_id, pick_rules_id, keep_up_to_date, search_on_add\n\
 release_gate: release_gate, gate_delay_days, bulk_search_respects_gate\n\
-search: feed_check_minutes, missing_search_count, missing_search_better, try_next_downloader, season_pack_upgrade, refuse_early_releases, refuse_tiny_releases, import_min_video_mb\n\
+search: feed_check_minutes, missing_search_count, missing_search_better, try_next_downloader, season_pack_upgrade, refuse_early_releases, refuse_tiny_releases, name_shows_audio, import_min_video_mb\n\
 show: season_choice, new_seasons, episode_order, details_source, episode_wait_minutes\n\
 music: album_choice, new_albums, album_types, pressing_rule, musicbrainz_url\n\
 subtitle: languages, search_movies, search_shows, pass_mark_movie, pass_mark_episode, search_hours, better, clean\n\
-downloader: stalled_after_hours, stalled_act_hours, remove_failed, fail_dangerous, replace_vanished, grab_spacing_seconds, dead_metadata_minutes, crawl_kbps, remove_stalled, auto_downloads\n\
+downloader: stalled_after_hours, stalled_act_hours, remove_failed, fail_dangerous, replace_vanished, grab_spacing_seconds, dead_metadata_minutes, crawl_kbps, remove_stalled, auto_downloads, pack_episodes\n\
 request: movies_per_week, shows_per_week, music_per_week, library_folder_id, pick_rules_id, search_on_approve, owner_auto_approve, plex_watchlists, streaming_region\n\
 health: every_minutes, flap_guard, low_space_mb, update_check_url, update_prerelease\n\
 side_files: on, types";

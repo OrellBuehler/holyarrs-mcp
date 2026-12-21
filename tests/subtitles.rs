@@ -93,6 +93,17 @@ async fn list_title_subtitles_summarizes_wishes_files_and_subtitle_rows() {
 }
 
 #[tokio::test]
+async fn list_title_subtitles_narrows_to_one_episode() {
+    let e = env(register).await;
+    e.script(vec![ok(json!({"wishes": [], "files": []}))]).await;
+    let res = e
+        .call("list_title_subtitles", json!({"id": 5, "item_id": 9}))
+        .await;
+    assert_eq!(e.url(0).await, "/api/v1/titles/5/subtitles?item_id=9");
+    assert_eq!(parsed(&res), json!({"wishes": [], "files": []}));
+}
+
+#[tokio::test]
 async fn list_title_subtitles_surfaces_the_music_refusal() {
     let e = env(register).await;
     e.script(vec![error(409, r#"{"error":"music has no subtitles"}"#)])
@@ -143,6 +154,32 @@ async fn list_missing_subtitles_sends_filters_under_the_servers_names_and_summar
     assert_eq!(body["missing"][0]["season"], 1);
     assert_eq!(body["missing"][0]["state"], "wanted");
     assert!(body["missing"][0].get("extra").is_none());
+}
+
+#[tokio::test]
+async fn list_missing_subtitles_can_answer_title_ids_only() {
+    let e = env(register).await;
+    e.script(vec![
+        ok(json!({"title_ids": [5, 8]})),
+        ok(json!({"missing": [], "total": 0, "titles": []})),
+    ])
+    .await;
+    let res = e
+        .call(
+            "list_missing_subtitles",
+            json!({"title_id": 5, "ids_only": true}),
+        )
+        .await;
+    assert_eq!(
+        e.url(0).await,
+        "/api/v1/subtitles/missing?title=5&ids_only=1"
+    );
+    assert_eq!(parsed(&res), json!({"title_ids": [5, 8]}));
+    let res = e
+        .call("list_missing_subtitles", json!({"ids_only": false}))
+        .await;
+    assert_eq!(e.url(1).await, "/api/v1/subtitles/missing");
+    assert_eq!(parsed(&res), json!({"missing": [], "total": 0}));
 }
 
 #[tokio::test]

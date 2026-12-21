@@ -8,6 +8,7 @@
 /api/v1/migrate*
 /api/v1/plugin*
 /api/v1/titles/{id}/plugin-sections
+/api/v1/outside-lists/plugin-lists
 /api/v1/data-packs*
 /api/v1/parts/*
 /api/v1/stages/*
@@ -33,6 +34,8 @@ PUT /api/v1/settings/subtitles/translator
 POST /api/v1/sources
 PUT /api/v1/sources/{id}
 DELETE /api/v1/sources/{id}
+POST /api/v1/sources/handoff
+POST /api/v1/sources/{id}/handoff
 POST /api/v1/bridges*
 DELETE /api/v1/bridges/{id}
 POST /api/v1/downloaders
@@ -53,6 +56,7 @@ DELETE /api/v1/subtitle-sites/{id}
 /api/v1/settings/wetrakr
 /api/v1/calendar.ics
 /api/v1/media-servers/{id}/playback*
+/api/v1/media-servers/playback-sources
 
 [app screens]
 /api/v1/artwork/*
@@ -122,6 +126,7 @@ DELETE /api/v1/library-folders/{id}
 PUT /api/v1/library-folders/{id}
 PUT /api/v1/library-folders/{id}/path
 GET /api/v1/library/copies
+GET /api/v1/library/grid
 POST /api/v1/library/copies/search
 POST /api/v1/library/copies/search/preview
 GET /api/v1/library/search

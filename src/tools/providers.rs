@@ -503,7 +503,7 @@ pub fn register(r: &mut Registry) {
 
     r.tool(
         "list_pick_rules",
-        "List Pick rules (quality profiles): id, name, kinds, preset, in_use. get_pick_rules shows the rules themselves.",
+        "List Pick rules (quality profiles): id, name, kinds, preset, in_use, allowed quality steps (lowest first), stops_at (where it stops looking for better) and steps_edited (a changed preset). get_pick_rules shows the rules themselves.",
         object(vec![]),
         Ann::Read,
         |c, _| async move { c.client.get("/api/v1/pick-rules").await },
