@@ -785,12 +785,22 @@ async fn tidy_library_folder_only_accepts_a_64_character_hex_hash() {
 async fn list_pick_rules_and_get_pick_rules_read_their_routes() {
     let e = env(register).await;
     e.script(vec![
-        ok(json!({"pick_rules": [{"id": 1, "name": "Standard"}]})),
+        ok(json!({"pick_rules": [{
+            "id": 1,
+            "name": "Standard",
+            "allowed": ["720p_web", "1080p_web"],
+            "stops_at": "1080p_web",
+            "steps_edited": false
+        }]})),
         ok(stored_pick_rules()),
     ])
     .await;
-    e.call("list_pick_rules", json!({})).await;
+    let list = e.call("list_pick_rules", json!({})).await;
     let res = e.call("get_pick_rules", json!({"id": 4})).await;
+    let row = &parsed(&list)["pick_rules"][0];
+    assert_eq!(row["allowed"], json!(["720p_web", "1080p_web"]));
+    assert_eq!(row["stops_at"], "1080p_web");
+    assert_eq!(row["steps_edited"], false);
     assert_eq!(e.url(0).await, "/api/v1/pick-rules");
     assert_eq!(e.url(1).await, "/api/v1/pick-rules/4");
     assert_eq!(parsed(&res)["body"]["good_enough_at"], "1080p_web");

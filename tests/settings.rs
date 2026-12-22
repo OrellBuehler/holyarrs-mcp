@@ -509,7 +509,10 @@ async fn names_the_main_fields_of_every_section_in_the_update_settings_descripti
             "naming",
             vec!["file_pattern", "episode_pattern", "track_pattern"],
         ),
-        ("files", vec!["holding_days", "min_free_mb"]),
+        (
+            "files",
+            vec!["holding_days", "min_free_mb", "look_again_deleted_tracks"],
+        ),
         (
             "title_defaults",
             vec!["library_folder_id", "keep_up_to_date"],
@@ -522,13 +525,24 @@ async fn names_the_main_fields_of_every_section_in_the_update_settings_descripti
                 "bulk_search_respects_gate",
             ],
         ),
-        ("search", vec!["feed_check_minutes", "season_pack_upgrade"]),
+        (
+            "search",
+            vec![
+                "feed_check_minutes",
+                "season_pack_upgrade",
+                "name_shows_audio",
+            ],
+        ),
         ("show", vec!["season_choice", "episode_order"]),
         ("music", vec!["album_choice", "pressing_rule"]),
         ("subtitle", vec!["pass_mark_movie", "clean"]),
         (
             "downloader",
-            vec!["stalled_after_hours", "dead_metadata_minutes"],
+            vec![
+                "stalled_after_hours",
+                "dead_metadata_minutes",
+                "pack_episodes",
+            ],
         ),
         ("request", vec!["movies_per_week", "pick_rules_id"]),
         ("health", vec!["every_minutes", "flap_guard"]),

@@ -165,12 +165,20 @@ pub fn register(r: &mut Registry) {
     r.tool(
         "list_title_subtitles",
         "Show a title's subtitle state: wish rows and each video file with its wish and subtitle rows. Subtitle ids go to sync_subtitle and turn_down_subtitle.",
-        object(vec![("id", id_arg("Movie or show title id"))]),
+        object(vec![
+            ("id", id_arg("Movie or show title id")),
+            (
+                "item_id",
+                id().optional()
+                    .describe("Shows: only this episode's files (id from list_episodes)"),
+            ),
+        ]),
         Ann::Read,
         |c, a| async move {
+            let qs = Qs::new().add("item_id", a.get("item_id")).build();
             let data = c
                 .client
-                .get(&format!("/api/v1/titles/{}/subtitles", a.js("id")))
+                .get(&format!("/api/v1/titles/{}/subtitles{qs}", a.js("id")))
                 .await?;
             let files = summarize_in(&data, "files", summarize_file, false)?;
             summarize_in(&files, "wishes", summarize_wish, false)
@@ -187,14 +195,23 @@ pub fn register(r: &mut Registry) {
                 int().min(1).max(500).optional().describe("Rows per page (default 100)"),
             ),
             ("offset", int().min(0).optional().describe("Rows to skip")),
+            (
+                "ids_only",
+                boolean()
+                    .optional()
+                    .describe("Only {title_ids} of the matching titles; no paging"),
+            ),
         ]),
         Ann::Read,
         |c, a| async move {
-            let qs = Qs::new()
+            let mut qs = Qs::new()
                 .add("title", a.get("title_id"))
                 .add("limit", a.get("limit"))
-                .add("offset", a.get("offset"))
-                .build();
+                .add("offset", a.get("offset"));
+            if a.bool("ids_only") == Some(true) {
+                qs = qs.set("ids_only", 1);
+            }
+            let qs = qs.build();
             let data = c
                 .client
                 .get(&format!("/api/v1/subtitles/missing{qs}"))
