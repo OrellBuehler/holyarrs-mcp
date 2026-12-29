@@ -159,6 +159,41 @@ pub fn register(r: &mut Registry) {
     );
 
     r.tool(
+        "set_season_search_names",
+        "Set the other names releases give a season, such as an arc name, so searches ask for them and releases named that way count as this season. Replaces the season's names (other_names in list_seasons); an empty list removes them. Not for specials or a show that uses a TMDB episode group.",
+        object(vec![
+            ("id", id_arg("Show title id")),
+            ("season", int().min(1).describe("Season number")),
+            (
+                "names",
+                array(object(vec![
+                    ("name", string().min(1).describe("Name without the show's name, up to 6 words")),
+                    (
+                        "first",
+                        int()
+                            .min(1)
+                            .max(999)
+                            .optional()
+                            .describe("Number of the season's first episode after this name (default 1)"),
+                    ),
+                ]))
+                .max(3)
+                .describe("Up to 3 names"),
+            ),
+        ]),
+        Ann::Update,
+        |c, a| async move {
+            let body = json!({"other_names": a.value("names")});
+            c.client
+                .put(
+                    &format!("/api/v1/titles/{}/seasons/{}", a.js("id"), a.js("season")),
+                    Some(&body),
+                )
+                .await
+        },
+    );
+
+    r.tool(
         "set_episode_kept_up_to_date",
         "Turn keeping one episode up to date on or off, for the episode or (with version_id) for one Version alone.",
         object(vec![

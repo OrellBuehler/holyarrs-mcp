@@ -826,6 +826,8 @@ async fn annotates_each_tool_by_what_it_does() {
         "get_search_outcome",
         "list_release_files",
         "check_release_name",
+        "get_release_check",
+        "list_release_check_files",
         "list_searches",
         "list_held_releases",
         "list_turned_down",
@@ -835,6 +837,7 @@ async fn annotates_each_tool_by_what_it_does() {
         "search_title",
         "choose_release",
         "turn_down_release",
+        "run_release_check",
         "search_missing",
         "search_better",
         "run_feed_check",
@@ -907,6 +910,94 @@ async fn list_release_files_reads_the_file_list_of_a_release() {
     assert_eq!(e.url(0).await, "/api/v1/release-files/88");
     assert_eq!(e.method(0).await, "GET");
     assert_eq!(parsed(&res), files);
+}
+
+#[tokio::test]
+async fn run_release_check_posts_the_movie_and_the_pick_rules() {
+    let e = env(register).await;
+    e.script(vec![
+        ok(json!({"job_ids": [31]})),
+        ok(json!({"job_ids": [32]})),
+    ])
+    .await;
+    let res = e
+        .call(
+            "run_release_check",
+            json!({"tmdb": 603, "name": "The Matrix", "pick_rules_id": 2}),
+        )
+        .await;
+    assert_eq!(e.url(0).await, "/api/v1/releases/check");
+    assert_eq!(e.method(0).await, "POST");
+    assert_eq!(
+        e.body(0).await.unwrap(),
+        json!({"tmdb": 603, "name": "The Matrix", "pick_rules_id": 2})
+    );
+    assert_eq!(parsed(&res), json!({"job_ids": [31]}));
+    let full = json!({
+        "tmdb": 129,
+        "name": "Spirited Away",
+        "pick_rules_id": 2,
+        "year": 2001,
+        "imdb": "tt0245429",
+        "original_name": "千と千尋の神隠し",
+        "original_language": "ja"
+    });
+    e.call("run_release_check", full.clone()).await;
+    assert_eq!(e.body(1).await.unwrap(), full);
+    assert!(!parse_ok(
+        &e,
+        "run_release_check",
+        json!({"tmdb": 603, "name": "The Matrix"})
+    ));
+    assert!(!parse_ok(
+        &e,
+        "run_release_check",
+        json!({"tmdb": 0, "name": "The Matrix", "pick_rules_id": 2})
+    ));
+}
+
+#[tokio::test]
+async fn get_release_check_summarizes_the_releases_and_keeps_the_envelope() {
+    let e = env(register).await;
+    let raw = json!({"releases": [raw_release()], "total": 1, "limit": 1, "offset": 0, "running_job_ids": []});
+    let empty = json!({"releases": [], "total": 0, "limit": 0, "offset": 0, "running_job_ids": [], "last_search": {"failed": false, "dropped": 4}});
+    e.script(vec![ok(raw.clone()), ok(raw.clone()), ok(empty.clone())])
+        .await;
+    let res = parsed(&e.call("get_release_check", json!({"id": 31})).await);
+    assert_eq!(e.url(0).await, "/api/v1/releases/check/31");
+    assert_eq!(e.method(0).await, "GET");
+    assert_eq!(res["total"], 1);
+    assert_eq!(res["releases"][0]["id"], 41);
+    assert_eq!(
+        res["releases"][0]["refusal_reasons"],
+        json!(["too big for the Pick rules"])
+    );
+    assert!(res["releases"][0].get("verdict").is_none());
+    let detailed = e
+        .call("get_release_check", json!({"id": 31, "detailed": true}))
+        .await;
+    assert_eq!(parsed(&detailed), raw);
+    let none = e.call("get_release_check", json!({"id": 32})).await;
+    assert_eq!(parsed(&none), empty);
+}
+
+#[tokio::test]
+async fn list_release_check_files_reads_the_file_list_of_a_checked_release() {
+    let e = env(register).await;
+    let files = json!({"files": [{"path": "Matrix/Matrix.mkv", "size": 123}], "total": 1});
+    e.script(vec![
+        ok(files.clone()),
+        error(410, r#"{"error":"these results are no longer kept"}"#),
+    ])
+    .await;
+    let args = json!({"id": 31, "release_id": 4});
+    let res = e.call("list_release_check_files", args.clone()).await;
+    assert_eq!(e.url(0).await, "/api/v1/releases/check/31/files/4");
+    assert_eq!(e.method(0).await, "GET");
+    assert_eq!(parsed(&res), files);
+    let gone = e.call("list_release_check_files", args).await;
+    assert!(gone.is_error);
+    assert!(gone.text.contains("410"));
 }
 
 #[tokio::test]

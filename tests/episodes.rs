@@ -294,6 +294,32 @@ async fn set_season_kept_up_to_date_puts_the_flag_to_the_season_route() {
 }
 
 #[tokio::test]
+async fn set_season_search_names_puts_only_the_names_to_the_season_route() {
+    let e = env(register).await;
+    let names = json!([{"name": "Big Bang Mission", "first": 21}, {"name": "Second Arc"}]);
+    let mut season = seasons()["seasons"][0].clone();
+    season["other_names"] = names.clone();
+    e.script(vec![ok(season), ok(seasons()["seasons"][0].clone())])
+        .await;
+    let res = e
+        .call(
+            "set_season_search_names",
+            json!({"id": 2, "season": 3, "names": names}),
+        )
+        .await;
+    assert_eq!(e.url(0).await, "/api/v1/titles/2/seasons/3");
+    assert_eq!(e.method(0).await, "PUT");
+    assert_eq!(e.body(0).await.unwrap(), json!({"other_names": names}));
+    assert_eq!(parsed(&res)["other_names"], names);
+    e.call(
+        "set_season_search_names",
+        json!({"id": 2, "season": 3, "names": []}),
+    )
+    .await;
+    assert_eq!(e.body(1).await.unwrap(), json!({"other_names": []}));
+}
+
+#[tokio::test]
 async fn set_episode_kept_up_to_date_puts_the_flag_to_the_episode_route() {
     let e = env(register).await;
     e.script(vec![
@@ -694,6 +720,18 @@ async fn validates_ids_season_numbers_and_album_kinds_in_the_schemas() {
         "set_season_kept_up_to_date",
         json!({"id": 1, "season": "../1", "keep_up_to_date": true})
     ));
+    assert!(!parse(
+        "set_season_search_names",
+        json!({"id": 1, "season": 0, "names": [{"name": "Arc"}]})
+    ));
+    assert!(!parse(
+        "set_season_search_names",
+        json!({"id": 1, "season": 1, "names": [{"first": 2}]})
+    ));
+    assert!(!parse(
+        "set_season_search_names",
+        json!({"id": 1, "season": 1, "names": [{"name": "A"}, {"name": "B"}, {"name": "C"}, {"name": "D"}]})
+    ));
     assert!(!parse("set_episode_kept_up_to_date", json!({"id": 5})));
     assert!(!parse("update_album", json!({"id": 1, "pressing_id": 0})));
     assert!(!parse(
@@ -725,6 +763,7 @@ async fn declares_annotations_that_match_what_each_tool_does() {
     }
     for name in [
         "set_season_kept_up_to_date",
+        "set_season_search_names",
         "set_episode_kept_up_to_date",
         "update_album",
         "update_artist_choices",
@@ -737,7 +776,7 @@ async fn declares_annotations_that_match_what_each_tool_does() {
             "{name}"
         );
     }
-    assert_eq!(e.registry.names().len(), 10);
+    assert_eq!(e.registry.names().len(), 11);
 }
 
 #[tokio::test]

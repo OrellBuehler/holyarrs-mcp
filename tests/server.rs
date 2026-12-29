@@ -5,7 +5,7 @@ use holyarrs_mcp::server::build_registry;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-const TOOL_NAMES: [&str; 182] = [
+const TOOL_NAMES: [&str; 187] = [
     "list_titles",
     "get_title",
     "lookup_movie",
@@ -15,6 +15,7 @@ const TOOL_NAMES: [&str; 182] = [
     "add_show",
     "add_artist",
     "update_title",
+    "change_title_match",
     "delete_title",
     "move_title",
     "refresh_title",
@@ -33,6 +34,7 @@ const TOOL_NAMES: [&str; 182] = [
     "list_seasons",
     "list_episodes",
     "set_season_kept_up_to_date",
+    "set_season_search_names",
     "set_episode_kept_up_to_date",
     "list_episode_groups",
     "list_artist_albums",
@@ -47,6 +49,9 @@ const TOOL_NAMES: [&str; 182] = [
     "choose_release",
     "turn_down_release",
     "check_release_name",
+    "run_release_check",
+    "get_release_check",
+    "list_release_check_files",
     "search_missing",
     "search_better",
     "run_feed_check",
@@ -206,7 +211,7 @@ async fn registers_every_tool_group_without_name_collisions() {
     let names = r.names();
     let unique: HashSet<_> = names.iter().collect();
     assert_eq!(unique.len(), names.len());
-    assert_eq!(names.len(), 182);
+    assert_eq!(names.len(), 187);
     for expected in [
         "list_titles",
         "add_movie",

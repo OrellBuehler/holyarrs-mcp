@@ -475,6 +475,24 @@ pub fn register(r: &mut Registry) {
     );
 
     r.tool(
+        "change_title_match",
+        "Fix a wrongly matched title: make it another movie, show or artist of the same kind. Files, Versions and choices stay and no file moves, but requests, watched marks, scores and found releases of the old match are gone for good, so ask the person first. Refused (409) when another title already has that match (title_id), it is on the Never-add list, or a search, download or import is under way.",
+        object(vec![
+            ("id", id_arg("Title id")),
+            ("external_id", string().min(1).describe("The right one, from lookup_movie, lookup_show or lookup_artist, e.g. tmdb:603, tvdb:121361 or mbid:<id>")),
+        ]),
+        Ann::Destructive,
+        |c, a| async move {
+            let body = json!({"id": a.value("external_id")});
+            let res = c
+                .client
+                .post(&format!("/api/v1/titles/{}/match", a.js("id")), Some(&body))
+                .await?;
+            summarize_title_result(res)
+        },
+    );
+
+    r.tool(
         "delete_title",
         "Delete a title, or one part of it (at most one of season, episode_ids, album_id, file_id). DESTRUCTIVE, two steps: without apply it returns only the plan; read it, then repeat with apply true. Files stay on disk unless delete_files.",
         object(vec![

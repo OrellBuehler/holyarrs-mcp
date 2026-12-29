@@ -325,6 +325,61 @@ pub fn register(r: &mut Registry) {
     );
 
     r.tool(
+        "run_release_check",
+        "Search the Sources for releases of a movie that is not in the Library yet and judge them with the given Pick rules. Adds and downloads nothing. Returns job_ids; the id goes to get_release_check. Take the values from lookup_movie.",
+        object(vec![
+            ("tmdb", id_arg("TMDB id")),
+            ("name", string().min(1).max(300).describe("Movie name")),
+            ("pick_rules_id", id_arg("Pick rules id to judge with")),
+            ("year", int().min(0).max(3000).optional().describe("Release year")),
+            ("imdb", string().max(20).optional().describe("IMDb id, such as tt15239678")),
+            ("original_name", string().max(300).optional().describe("Original name")),
+            ("original_language", string().max(10).optional().describe("Original language code")),
+        ]),
+        Ann::Write,
+        |c, a| async move {
+            let body = Value::Object(a.without(&[]));
+            c.client.post("/api/v1/releases/check", Some(&body)).await
+        },
+    );
+
+    r.tool(
+        "get_release_check",
+        "Get the releases a release check found, best first, like list_releases. While running_job_ids is not empty it still runs: ask again shortly. last_search says what came of a check that found nothing. Results are only kept for a while.",
+        object(vec![
+            ("id", id_arg("Job id from run_release_check")),
+            ("detailed", detailed()),
+        ]),
+        Ann::Read,
+        |c, a| async move {
+            let data = c
+                .client
+                .get(&format!("/api/v1/releases/check/{}", a.js("id")))
+                .await?;
+            summarize_in(&data, "releases", summarize_release, a.bool("detailed") == Some(true))
+        },
+    );
+
+    r.tool(
+        "list_release_check_files",
+        "List the files inside a torrent release found by a release check, like list_release_files. 410 while the check runs or once its results are no longer kept.",
+        object(vec![
+            ("id", id_arg("Job id from run_release_check")),
+            ("release_id", release_id("get_release_check")),
+        ]),
+        Ann::Read,
+        |c, a| async move {
+            c.client
+                .get(&format!(
+                    "/api/v1/releases/check/{}/files/{}",
+                    a.js("id"),
+                    a.js("release_id")
+                ))
+                .await
+        },
+    );
+
+    r.tool(
         "search_missing",
         "Queue a background job that searches every Slot still missing a copy and sends passing releases itself (may start many downloads). Returns job_ids.",
         object(vec![
