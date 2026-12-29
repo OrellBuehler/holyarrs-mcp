@@ -332,6 +332,8 @@ Destructive actions are never implicit:
 
 - `delete_title` returns the plan first and needs `apply: true` to act; files stay unless
   `delete_files` is true, and even then they go to the holding folder (`restore_from_holding`).
+- `change_title_match` keeps every file, but the old match's requests and watched marks are gone
+  afterwards; it is marked destructive, so clients can ask first.
 - `remove_download` always sends `delete_files: false` unless asked, whatever the server-side
   default in Settings → Downloaders.
 - `delete_from_holding` is the one tool that removes files for good: it needs `confirm: true` and
