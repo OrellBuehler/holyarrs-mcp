@@ -699,6 +699,43 @@ async fn update_title_keeps_empty_strings_and_empty_lists() {
 }
 
 #[tokio::test]
+async fn change_title_match_posts_the_right_id_and_summarizes_the_title() {
+    let e = env(register).await;
+    e.script(vec![ok(json!({"title": movie()}))]).await;
+    let res = e
+        .call(
+            "change_title_match",
+            json!({"id": 1, "external_id": "tmdb:603"}),
+        )
+        .await;
+    assert_eq!(e.url(0).await, "/api/v1/titles/1/match");
+    assert_eq!(e.method(0).await, "POST");
+    assert_eq!(e.body(0).await.unwrap(), json!({"id": "tmdb:603"}));
+    let body = parsed(&res);
+    assert_eq!(body["title"]["id"], movie()["id"]);
+    assert!(body["title"].get("slots").is_none());
+}
+
+#[tokio::test]
+async fn change_title_match_says_which_title_already_has_the_match() {
+    let e = env(register).await;
+    e.script(vec![error(
+        409,
+        r#"{"error":"already in the Library","title_id":7}"#,
+    )])
+    .await;
+    let res = e
+        .call(
+            "change_title_match",
+            json!({"id": 1, "external_id": "tmdb:603"}),
+        )
+        .await;
+    assert!(res.is_error);
+    assert!(res.text.contains("already in the Library"));
+    assert!(res.text.contains("title_id"));
+}
+
+#[tokio::test]
 async fn delete_title_defaults_to_the_preview_with_files_kept() {
     let plan = json!({"title_id": 1, "name": "Dune: Part Two", "scope": "title", "applied": false, "held": []});
     let e = env(register).await;
@@ -1117,6 +1154,12 @@ async fn validates_ids_enums_and_lengths_in_the_schemas() {
     ));
     assert!(!parse_ok(&e, "add_movie", json!({"library_folder_id": 1})));
     assert!(!parse_ok(&e, "move_title", json!({"id": 1})));
+    assert!(!parse_ok(&e, "change_title_match", json!({"id": 1})));
+    assert!(!parse_ok(
+        &e,
+        "change_title_match",
+        json!({"id": 1, "external_id": ""})
+    ));
     assert!(!parse_ok(&e, "get_title_points", json!({"id": 1})));
 }
 
@@ -1139,6 +1182,7 @@ async fn declares_annotations_that_match_what_each_tool_does() {
         assert_eq!(ann(name), Ann::Read, "{name}");
     }
     assert_eq!(ann("delete_title"), Ann::Destructive);
+    assert_eq!(ann("change_title_match"), Ann::Destructive);
     assert_eq!(ann("remove_version"), Ann::Delete);
     let description = |name: &str| e.registry.entry(name).unwrap().description.clone();
     assert!(description("delete_title").contains("apply"));

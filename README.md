@@ -21,7 +21,7 @@ Point Claude (or any MCP client) at it and the agent can:
 - **Explain itself** — history per title, episode or album, jobs, schedules, health checks, disk
   space, Source and Downloader tests, and the app log.
 
-182 tools, a single native binary (via `npx`, a prebuilt download or `cargo install`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
+187 tools, a single native binary (via `npx`, a prebuilt download or `cargo install`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
 client.
 
 > HolyArrs also has a small built-in MCP endpoint (`/api/v1/mcp`, behind the `ai_apps` feature,
@@ -180,6 +180,7 @@ up to date** is monitoring, **Sources** are indexers, **Downloaders** are downlo
 | `lookup_movie` / `lookup_show` / `lookup_artist`    | Find a title by name or id before adding it                              |
 | `add_movie` / `add_show` / `add_artist`             | Add with Library folder, Pick rules, release gate, seasons or albums     |
 | `update_title`                                      | Partial update: keep up to date, Pick rules, folder, gate, seasons, tags |
+| `change_title_match`                                | Fix a wrongly matched title; its files stay                              |
 | `delete_title`                                      | Delete a title, season, episodes, album or file — preview first          |
 | `move_title`                                        | Move to another Library folder (dry run first)                           |
 | `refresh_title` / `refresh_titles` / `rescan_title` | Refresh metadata, rescan files                                           |
@@ -195,6 +196,7 @@ up to date** is monitoring, **Sources** are indexers, **Downloaders** are downlo
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | `list_seasons` / `list_episodes`                             | Seasons and episodes with Slot states                                                  |
 | `set_season_kept_up_to_date` / `set_episode_kept_up_to_date` | Monitor or unmonitor a season or episode                                               |
+| `set_season_search_names`                                    | Other names releases give a season, such as an arc                                     |
 | `list_episode_groups`                                        | TMDB episode orders for a show                                                         |
 | `list_artist_albums` / `get_album` / `list_album_tracks`     | An artist's albums, Pressings and tracks                                               |
 | `update_album` / `update_artist_choices`                     | Keep or include an album, pick a Pressing, keep an edition, link a folder; album types |
@@ -208,6 +210,8 @@ up to date** is monitoring, **Sources** are indexers, **Downloaders** are downlo
 | `list_release_files`                            | The files inside a torrent release                                            |
 | `choose_release` / `turn_down_release`          | Send a release, or blocklist it                                               |
 | `check_release_name`                            | Dry run: how a release name is read and scored                                |
+| `run_release_check` / `get_release_check`       | Judge the releases of a movie that is not in the Library yet                  |
+| `list_release_check_files`                      | The files inside a release from that check                                    |
 | `search_missing` / `search_better`              | Library-wide searches for missing copies and upgrades                         |
 | `run_feed_check` / `list_searches`              | Check the feeds now; running and recent searches                              |
 | `list_held_releases` / `remove_held_release`    | Releases held back                                                            |

@@ -159,8 +159,6 @@ DELETE /api/v1/outside-lists/{id}
 PUT /api/v1/outside-lists/{id}
 POST /api/v1/people/{id}/movies/review
 POST /api/v1/pick-rules/{id}/trash
-POST /api/v1/releases/check
-GET /api/v1/releases/check/{id}
 POST /api/v1/releases/check/{id}/pick
 GET /api/v1/settings/alerts
 PUT /api/v1/settings/alerts
